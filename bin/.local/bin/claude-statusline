@@ -1,10 +1,32 @@
 #!/usr/bin/env bash
 # Claude Code status line — kanagawa-pastel palette.
-# Reads the session JSON on stdin, prints one formatted line to stdout.
-# Layout: <dir>[ WORK]  <branch>[ ⌥wt]  <model>  <effort>  <ctx%>[⚠]  <+add/-del>  <5h·7d limits>  <$cost>  <last-msg time>
+# Reads the session JSON on stdin, prints two formatted lines to stdout.
+#   line 1: <dir>[ WORK]  <branch>[ ⌥wt]  <model> <effort>[ ⚡]  [+add -del]
+#   line 2: <ctx bar> <used/compact-at>  <5h bar ↻reset>[  7d %]  [$cost]  <last-msg time>
+# Must stay bash 3.2 compatible (macOS /bin/bash).
 
 input="$(cat)"
-j() { printf '%s' "$input" | jq -r "$1" 2>/dev/null; }
+
+# One jq pass; @sh quotes every value so eval is safe.
+eval "$(printf '%s' "$input" | jq -r '
+  (.context_window.current_usage // {}) as $u |
+  @sh "dir=\(.workspace.current_dir // .cwd // "")",
+  @sh "worktree=\(.workspace.git_worktree // "")",
+  @sh "model=\(.model.display_name // "?")",
+  @sh "model_id=\(.model.id // "")",
+  @sh "effort=\(.effort.level // "")",
+  @sh "fast=\(.fast_mode // false)",
+  @sh "ctx_size=\(.context_window.context_window_size // 0)",
+  @sh "ctx_pct=\(.context_window.used_percentage // 0)",
+  @sh "ctx_tokens=\(($u.input_tokens // 0) + ($u.cache_creation_input_tokens // 0) + ($u.cache_read_input_tokens // 0))",
+  @sh "added=\(.cost.total_lines_added // 0)",
+  @sh "removed=\(.cost.total_lines_removed // 0)",
+  @sh "cost=\(.cost.total_cost_usd // "")",
+  @sh "rl5=\(.rate_limits.five_hour.used_percentage // "")",
+  @sh "rl5_reset=\(.rate_limits.five_hour.resets_at // "")",
+  @sh "rl7=\(.rate_limits.seven_day.used_percentage // "")",
+  @sh "transcript=\(.transcript_path // "")"
+' 2>/dev/null)"
 
 # kanagawa colors (24-bit). Stored as literal escapes; emitted via printf '%b'.
 C_DIR='\033[38;2;145;180;213m'    # blue
@@ -13,79 +35,122 @@ C_MODEL='\033[38;2;165;158;201m'  # purple
 C_EFFORT='\033[38;2;122;168;159m' # aqua
 C_ADD='\033[38;2;152;187;108m'    # green
 C_DEL='\033[38;2;228;104;118m'    # red
+C_FG='\033[38;2;220;215;186m'     # fuji white (pace marker)
 C_DIM='\033[38;2;114;113;130m'    # muted
+C_EMPTY='\033[38;2;54;54;70m'     # sumi ink 4 (empty bar track)
 # threshold colors for percentages
-C_LO='\033[38;2;177;189;137m'     # green  (<50%)
-C_MD='\033[38;2;230;195;132m'     # yellow (50-79%)
-C_HI='\033[38;2;228;104;118m'     # red    (>=80%)
+C_LO='\033[38;2;152;187;108m'     # spring green  (<50%)
+C_MD='\033[38;2;230;195;132m'     # carp yellow   (50-69%)
+C_WARN='\033[38;2;255;160;102m'   # surimi orange (70-84%)
+C_HI='\033[38;2;255;93;98m'       # peach red     (>=85%)
 R='\033[0m'
 
-# Pick a threshold color for a (possibly fractional) percentage.
+BAR_W=10
+SEP="${C_DIM}  ${R}"
+
+int() { local v="${1%%.*}"; printf '%s' "${v:-0}"; }
+
+# Threshold color for a percentage.
 pct_color() {
-  local p="${1%%.*}"; p="${p:-0}"
-  if   [ "$p" -ge 80 ]; then printf '%s' "$C_HI"
+  local p; p="$(int "$1")"
+  if   [ "$p" -ge 85 ]; then printf '%s' "$C_HI"
+  elif [ "$p" -ge 70 ]; then printf '%s' "$C_WARN"
   elif [ "$p" -ge 50 ]; then printf '%s' "$C_MD"
   else                       printf '%s' "$C_LO"; fi
 }
 
-dir="$(j '.workspace.current_dir // .cwd // empty')"
+# bar <pct> [marker_pct] — threshold-colored bar; the optional marker shows
+# where an even pace would be (e.g. time elapsed in the rate-limit window).
+bar() {
+  local p m filled mark i out="" col
+  p="$(int "$1")"; [ "$p" -gt 100 ] && p=100; [ "$p" -lt 0 ] && p=0
+  filled=$(( (p * BAR_W + 50) / 100 ))
+  [ "$p" -gt 0 ] && [ "$filled" -eq 0 ] && filled=1   # any usage shows one cell
+  mark=-1
+  if [ -n "$2" ]; then
+    m="$(int "$2")"; mark=$(( m * BAR_W / 100 ))
+    [ "$mark" -ge "$BAR_W" ] && mark=$(( BAR_W - 1 ))
+  fi
+  col="$(pct_color "$p")"
+  for (( i = 0; i < BAR_W; i++ )); do
+    if   [ "$i" -eq "$mark" ];   then out+="${C_FG}┃"
+    elif [ "$i" -lt "$filled" ]; then out+="${col}━"
+    else                              out+="${C_EMPTY}─"; fi
+  done
+  printf '%s' "${out}${R}"
+}
+
+# 51744 -> 52k, 1000000 -> 1M
+human() {
+  local n; n="$(int "$1")"
+  if   [ "$n" -ge 1000000 ]; then
+    if [ $(( n % 1000000 )) -eq 0 ]; then printf '%dM' $(( n / 1000000 ))
+    else printf '%d.%dM' $(( n / 1000000 )) $(( n % 1000000 / 100000 )); fi
+  elif [ "$n" -ge 1000 ]; then printf '%dk' $(( (n + 500) / 1000 ))
+  else printf '%d' "$n"; fi
+}
+
 [ -z "$dir" ] && dir="$PWD"
-dir_base="$(basename "$dir")"
-model="$(j '.model.display_name // empty')"
-worktree="$(j '.workspace.git_worktree // empty')"
-effort="$(j '.effort.level // empty')"
-ctx="$(j '.context_window.used_percentage // empty')"
-over200k="$(j '.exceeds_200k_tokens // empty')"
-added="$(j '.cost.total_lines_added // empty')"
-removed="$(j '.cost.total_lines_removed // empty')"
-rl5="$(j '.rate_limits.five_hour.used_percentage // empty')"
-rl5_reset="$(j '.rate_limits.five_hour.resets_at // empty')"
-rl7="$(j '.rate_limits.seven_day.used_percentage // empty')"
-cost="$(j '.cost.total_cost_usd // empty')"
-transcript="$(j '.transcript_path // empty')"
+config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
 # Work subscription (cw)? The statusline is spawned by claude, so it inherits
 # CLAUDE_CONFIG_DIR from the cw alias; the transcript path is the fallback.
 work=0
-case "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" in *claude-work) work=1 ;; esac
+case "$config_dir" in *claude-work) work=1 ;; esac
 case "$transcript" in *.claude-work/*) work=1 ;; esac
 
 # Current git branch (cheap — rev-parse only, no status scan).
 branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)"
 
-# ---- line 1: where you are + live budget ----
-l1="${C_DIR} ${dir_base}${R}"
-[ "$work" = 1 ] && l1+="  ${C_MD} WORK${R}"
+# ---- line 1: where you are + what's driving ----
+l1="${C_DIR} $(basename "$dir")${R}"
+[ "$work" = 1 ]    && l1+="  ${C_MD} WORK${R}"
 [ -n "$branch" ]   && l1+="  ${C_GIT} ${branch}${R}"
 [ -n "$worktree" ] && l1+="${C_GIT} ⌥${worktree}${R}"
-
-# Context usage, colored by threshold, with a 200k warning.
-if [ -n "$ctx" ]; then
-  l1+="  $(pct_color "$ctx") ${ctx}%${R}"
-  [ "$over200k" = "true" ] && l1+=" ${C_HI}⚠${R}"
+l1+="  ${C_MODEL}󰚩 ${model}${R}"
+[ -n "$effort" ]      && l1+=" ${C_EFFORT}${effort}${R}"
+[ "$fast" = "true" ]  && l1+=" ${C_MD}⚡${R}"
+if [ "$added" != "0" ] || [ "$removed" != "0" ]; then
+  l1+="  ${C_ADD}+${added}${R} ${C_DEL}-${removed}${R}"
 fi
 
-# Lines churned this session (only when something changed).
-if { [ -n "$added" ] && [ "$added" != "0" ]; } || { [ -n "$removed" ] && [ "$removed" != "0" ]; }; then
-  l1+="  ${C_ADD}+${added:-0}${R} ${C_DEL}-${removed:-0}${R}"
+# ---- line 2: budgets ----
+# Context: measured against the auto-compact point when one is configured
+# (modelSettings.<id>.autoCompactWindow), so a full bar means "compacting now".
+limit="$ctx_size"
+acw="$(jq -r --arg m "$model_id" '.modelSettings[$m].autoCompactWindow // empty' \
+  "$config_dir/settings.json" 2>/dev/null)"
+if [ -n "$acw" ] && [ "$acw" -gt 0 ] 2>/dev/null && { [ "$limit" -eq 0 ] || [ "$acw" -lt "$limit" ]; }; then
+  limit="$acw"
+fi
+if [ "$limit" -gt 0 ] && [ "$ctx_tokens" -gt 0 ]; then
+  cpct=$(( ctx_tokens * 100 / limit ))
+  l2="${C_DIM}󰍛${R} $(bar "$cpct") $(pct_color "$cpct")$(human "$ctx_tokens")${C_DIM}/$(human "$limit")${R}"
+else
+  l2="${C_DIM}󰍛${R} $(bar "$ctx_pct") ${C_DIM}$(int "$ctx_pct")%${R}"
 fi
 
-# ---- line 2: model + session meta ----
-l2="${C_MODEL}󰚩 ${model:-?}${R}"
-[ -n "$effort" ] && l2+="  ${C_EFFORT} ${effort}${R}"
-
-# Rate-limit gauges (Claude.ai subscribers only — absent otherwise).
-if [ -n "$rl5" ] || [ -n "$rl7" ]; then
-  l2+="  ${C_DIM}󱎫${R}"
-  if [ -n "$rl5" ]; then
-    l2+=" $(pct_color "$rl5")5h $(printf '%.0f' "$rl5")%${R}"
-    # show when the 5h window resets (local clock time)
-    [ -n "$rl5_reset" ] && l2+="${C_DIM} ↻$(date -r "${rl5_reset%.*}" +%H:%M 2>/dev/null)${R}"
+# Rate limits (Claude.ai subscribers only). The ┃ marks how much of the 5h
+# window has elapsed: fill past it means you're burning faster than even pace.
+if [ -n "$rl5" ]; then
+  elapsed=""
+  if [ -n "$rl5_reset" ]; then
+    left=$(( $(int "$rl5_reset") - $(date +%s) ))
+    [ "$left" -lt 0 ] && left=0
+    elapsed=$(( 100 - left * 100 / 18000 ))
   fi
-  [ -n "$rl7" ] && l2+="${C_DIM} · ${R}$(pct_color "$rl7")7d $(printf '%.0f' "$rl7")%${R}"
+  l2+="${SEP}${C_DIM}5h${R} $(bar "$rl5" "$elapsed") $(pct_color "$rl5")$(int "$rl5")%${R}"
+  [ -n "$rl5_reset" ] && l2+="${C_DIM} ↻$(date -r "$(int "$rl5_reset")" +%H:%M 2>/dev/null)${R}"
+fi
+# 7d only matters once it's getting close.
+if [ -n "$rl7" ] && [ "$(int "$rl7")" -ge 50 ]; then
+  l2+="${SEP}$(pct_color "$rl7")7d $(int "$rl7")%${R}"
 fi
 
-[ -n "$cost" ] && l2+="  ${C_DIM}\$$(printf '%.2f' "$cost")${R}"
+# Cost is only meaningful on API billing; on a subscription the limits above are the budget.
+if [ -z "$rl5" ] && [ -n "$cost" ]; then
+  l2+="${SEP}${C_DIM}\$$(printf '%.2f' "$cost")${R}"
+fi
 
 # Last activity: transcript mtime = when the last message was written.
 # HH:MM for today, "Mon DD HH:MM" for older sessions (useful on resume).
@@ -97,7 +162,7 @@ if [ -n "$transcript" ] && [ -f "$transcript" ]; then
     else
       last_fmt="$(date -r "$last_ts" '+%b %d %H:%M')"
     fi
-    l2+="  ${C_DIM}󰥔 ${last_fmt}${R}"
+    l2+="${SEP}${C_DIM}󰥔 ${last_fmt}${R}"
   fi
 fi
 
