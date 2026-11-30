@@ -2,7 +2,7 @@
 # Claude Code status line — kanagawa-pastel palette.
 # Reads the session JSON on stdin, prints two formatted lines to stdout.
 #   line 1: <dir>[ WORK]  <branch>[ ⌥wt]  <model> <effort>[ ⚡]  [+add -del]
-#   line 2: <ctx bar> <used/compact-at>  <5h bar ↻reset>[  7d %]  [$cost]  <last-msg time>
+#   line 2: <ctx bar> <used/compact-at>  <5h bar ↻reset>[  7d %]  [$cost]  <last-msg day date time [rel]>
 # Must stay bash 3.2 compatible (macOS /bin/bash).
 
 input="$(cat)"
@@ -153,16 +153,25 @@ if [ -z "$rl5" ] && [ -n "$cost" ]; then
 fi
 
 # Last activity: transcript mtime = when the last message was written.
-# HH:MM for today, "Mon DD HH:MM" for older sessions (useful on resume).
+# Always "Mon 30/11 14:32"; older than today also gets a relative hint
+# ("yesterday", "3d ago", "2w ago") so a resumed session reads at a glance.
 if [ -n "$transcript" ] && [ -f "$transcript" ]; then
   last_ts="$(stat -f %m "$transcript" 2>/dev/null)"
   if [ -n "$last_ts" ]; then
-    if [ "$(date -r "$last_ts" +%Y%m%d)" = "$(date +%Y%m%d)" ]; then
-      last_fmt="$(date -r "$last_ts" +%H:%M)"
-    else
-      last_fmt="$(date -r "$last_ts" '+%b %d %H:%M')"
+    last_fmt="$(date -r "$last_ts" '+%a %d/%m %H:%M')"
+    # Calendar-day difference via local midnights (+12h absorbs DST shifts).
+    midnight() { date -j -f '%Y%m%d%H%M%S' "${1}000000" +%s 2>/dev/null; }
+    m_then="$(midnight "$(date -r "$last_ts" +%Y%m%d)")"
+    m_now="$(midnight "$(date +%Y%m%d)")"
+    rel=""
+    if [ -n "$m_then" ] && [ -n "$m_now" ]; then
+      days=$(( (m_now - m_then + 43200) / 86400 ))
+      if   [ "$days" -eq 1 ];  then rel="yesterday"
+      elif [ "$days" -ge 14 ]; then rel="$(( days / 7 ))w ago"
+      elif [ "$days" -ge 2 ];  then rel="${days}d ago"; fi
     fi
     l2+="${SEP}${C_DIM}󰥔 ${last_fmt}${R}"
+    [ -n "$rel" ] && l2+=" ${C_MD}${rel}${R}"
   fi
 fi
 
