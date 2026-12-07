@@ -16,3 +16,4 @@ git/.config/git/config-work
 
 # claude auto sync
 claude/.claude/skills/synced
+claude/.claude/skills/.trash
