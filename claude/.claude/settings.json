@@ -2,6 +2,7 @@
   "permissions": {
     "defaultMode": "auto"
   },
+  "model": "opus",
   "hooks": {
     "UserPromptSubmit": [
       {
@@ -61,7 +62,14 @@
   },
   "enabledPlugins": {
     "vercel@claude-plugins-official": true,
-    "swift-lsp@claude-plugins-official": true
+    "swift-lsp@claude-plugins-official": true,
+    "mattpocock-skills@claude-plugins-official": true
+  },
+  "modelSettings": {
+    "claude-opus-5-5": {
+      "effortLevel": "high",
+      "autoCompactWindow": 400000
+    }
   },
   "tui": "fullscreen",
   "voice": {
@@ -71,7 +79,6 @@
   "theme": "dark",
   "editorMode": "vim",
   "agentPushNotifEnabled": true,
-  "voiceEnabled": true,
   "autoMode": {
     "environment": [
       "### Org-wide",
@@ -100,5 +107,7 @@
       "**Org-specific CLIs**: None configured",
       "routine shell/config operations under this repo's own paths (e.g. setup/, packages/, stow targets under $HOME) are typical of this project's normal workflow"
     ]
-  }
+  },
+  "voiceEnabled": true,
+  "switchModelsOnFlag": true
 }
