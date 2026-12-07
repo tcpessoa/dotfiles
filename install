@@ -1,33 +1,47 @@
 #!/usr/bin/env bash
-# Single entrypoint for provisioning a machine from this repo.
+# Provision this machine from the repo. Safe to re-run: every step is idempotent.
 #
-# On a bare machine you don't run this directly — you run setup/init, which
-# installs Xcode CLT + Homebrew, clones the repo, and then execs this.
+# On a bare machine you don't run this directly — setup/init installs Xcode CLT
+# and Homebrew, clones the repo, then execs this.
 #
-# Order matters: bootstrap installs prerequisites (incl. brew), packages installs
-# the CLI tools (incl. `stow` itself), sync-stow creates the symlinks, and only
-# then can postinstall use the tools and configs both being in place.
-# Every step is idempotent and safe to re-run on its own.
+#   1. setup/bootstrap    machine identity, local files, shell, plugins, submodules
+#   2. packages/install   rust, nvm + node, Brewfile layers
+#   3. setup/sync-stow    config links (one per file)
+#   4. setup/claude       Claude Code config folders for this profile
+#   5. setup/postinstall  gh auth, SSH remote, tmux + nvim plugins
+#
+# --dry-run runs every step in preview mode: nothing on the machine changes.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/setup/lib.sh"
+dotfiles_args "$@"
 
-say "[1/4] bootstrap"
+say "[1/5] bootstrap"
 "$SCRIPT_DIR/setup/bootstrap"
 
-# The Homebrew installer only *prints* its shellenv line; it does not run it. Without
-# this, packages/install would run with no `brew` on PATH on a fresh machine and
-# silently fail every single package.
-dotfiles_brew_shellenv || die "Homebrew is not on PATH after bootstrap."
+# The Homebrew installer only *prints* its shellenv line. Without this, a fresh
+# machine would reach packages/install with no `brew` on PATH.
+dotfiles_brew_shellenv || dry || die "Homebrew is not on PATH after bootstrap."
 
-say "[2/4] packages"
-"$SCRIPT_DIR/packages/install"
+say "[2/5] packages"
+if command -v brew >/dev/null 2>&1; then
+  "$SCRIPT_DIR/packages/install" || warn "Some packages failed; continuing. Re-run ./packages/install later."
+else
+  would "install packages (Homebrew is not installed yet)"
+fi
 
-say "[3/4] stow"
-"$SCRIPT_DIR/setup/sync-stow"
+say "[3/5] links"
+if command -v stow >/dev/null 2>&1; then
+  "$SCRIPT_DIR/setup/sync-stow"
+else
+  would "link configs with stow (installed by step 2)"
+fi
 
-say "[4/4] post-install"
+say "[4/5] claude"
+"$SCRIPT_DIR/setup/claude"
+
+say "[5/5] post-install"
 "$SCRIPT_DIR/setup/postinstall"
 
-say "✅ Done. Restart your terminal for all changes to take effect."
+dry && say "Dry run finished: nothing was changed." || ok "Done. Open a new terminal for every change to apply."

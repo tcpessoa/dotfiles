@@ -6,6 +6,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+dotfiles_args "$@"
 ROOT="$(dotfiles_root)"
 
 dotfiles_brew_shellenv || true
@@ -20,6 +21,8 @@ if command -v gh >/dev/null 2>&1; then
     # stowed ~/.config/git symlink into the repo's TRACKED git config. The gh
     # credential helper is committed in git/.config/git/config instead.
     gh auth login </dev/tty >/dev/tty 2>&1 || warn "gh auth login did not complete."
+  elif dry; then
+    would "gh auth login (asked interactively)"
   fi
 else
   warn "gh not installed — skipping GitHub auth."
@@ -41,10 +44,10 @@ upgrade_remote_to_ssh() {
   case "$url" in
     https://github.com/*)
       owner_repo="${url#https://github.com/}"
-      git -C "$ROOT" remote set-url origin "git@github.com:${owner_repo}"
-      say "origin -> git@github.com:${owner_repo}"
+      run git -C "$ROOT" remote set-url origin "git@github.com:${owner_repo}"
+      dry || say "origin -> git@github.com:${owner_repo}"
       ;;
-    *) say "origin is already $url — leaving it alone" ;;
+    *) ;;
   esac
 }
 
@@ -71,13 +74,15 @@ fi
 TPM_INSTALL="$HOME/.config/tmux/plugins/tpm/bin/install_plugins"
 if [[ -x "$TPM_INSTALL" ]] && command -v tmux >/dev/null 2>&1; then
   say "Installing tmux plugins"
-  "$TPM_INSTALL" >/dev/null 2>&1 || warn "TPM install failed — run 'prefix + I' inside tmux."
+  run_sh "\"$TPM_INSTALL\" >/dev/null 2>&1" || warn "TPM install failed — run 'prefix + I' inside tmux."
 fi
 
-# 4. Neovim plugins, headless, so the first real launch isn't a progress bar.
+# 4. Neovim plugins at the versions in lazy-lock.json (restore, not sync: sync
+#    would update them and dirty the submodule on every run), headless, so the
+#    first real launch isn't a progress bar.
 if command -v nvim >/dev/null 2>&1 && [[ -e "$HOME/.config/nvim" ]]; then
-  say "Syncing Neovim plugins (headless)"
-  nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || warn "Lazy sync failed — open nvim and run :Lazy sync."
+  say "Restoring Neovim plugins (headless)"
+  run_sh 'nvim --headless "+Lazy! restore" +qa >/dev/null 2>&1' || warn "Lazy restore failed — open nvim and run :Lazy restore."
 fi
 
 say "Post-install complete"
