@@ -51,9 +51,9 @@ BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 #    whose $HOME folder is already real are new configs you're writing: left alone.
 strays=()
 while IFS= read -r f; do
+  f="${f%/}"   # a plugin's git clone is listed once, as "dir/": moved whole
   [[ -n "$f" ]] || continue
   is_ignored "$f" && continue
-  case "$f" in */plugins/*) continue ;; esac   # TPM's clones (gitignored, not ours)
   home_dir="$(dirname "$HOME/${f#*/}")"
   [[ -L "$home_dir" || -d "$home_dir" ]] || continue
   case "$(cd "$home_dir" 2>/dev/null && pwd -P)/" in "$ROOT"/*) strays+=("$f") ;; esac
@@ -118,7 +118,16 @@ for f in ${strays[@]+"${strays[@]}"}; do
   fi
 done
 
-# 5. nvim is a submodule: one directory symlink, on purpose (lazy-lock.json is tracked).
+# 5. Links into the repo that no longer resolve: files or whole packages removed
+#    from the repo (stow -R only cleans up packages it still links).
+while IFS= read -r l; do
+  case "$(readlink "$l")" in "$ROOT"/*|*dotfiles/*) ;; *) continue ;; esac
+  [[ -e "$l" ]] && continue
+  run rm -f "$l"
+  dry || say "Removed dead link ${l/#$HOME/~}"
+done < <(find "$HOME" "$HOME/.config" "$HOME/.local/bin" -maxdepth 1 -type l 2>/dev/null)
+
+# 6. nvim is a submodule: one directory symlink, on purpose (lazy-lock.json is tracked).
 if [[ -d "$HOME/.config/nvim" && ! -L "$HOME/.config/nvim" ]]; then
   die "~/.config/nvim is a directory, not a symlink. Move it aside and re-run."
 fi
