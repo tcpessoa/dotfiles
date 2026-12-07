@@ -4,8 +4,9 @@
 #   dot doctor          is this machine in sync with the repo? (changes nothing)
 #   dot diff            the details: packages missing or unlisted, links and
 #                       Claude config out of date, uncommitted repo changes
-#   dot update [-n]     pull the repo, then ./install (-n: preview only)
-#   dot install [-n]    ./install (-n: preview only)
+#   dot update [-n]     git pull, then ./install
+#   dot install [-n]    ./install alone
+#                       -n, --dry-run: print what would change, change nothing
 #   dot cd              print the repo path: cd "$(dot cd)"
 set -uo pipefail
 
