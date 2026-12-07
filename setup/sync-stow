@@ -16,7 +16,7 @@ dotfiles_args "$@"
 ROOT="$(dotfiles_root)"
 command -v stow >/dev/null 2>&1 || die "stow is not installed. Run ./packages/install first."
 
-packages=(bin btop ghostty git lazygit starship taskwarrior tmux zsh)
+packages=(bin btop ghostty git lazygit starship tmux zsh)
 
 # Never linked: repo-only files, and machine state that used to live in the repo
 # (setup/migrate moves those out). Perl regexes, matched against the file name.

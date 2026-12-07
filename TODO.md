@@ -7,30 +7,11 @@ mostly needs `setup/os/linux` (installing Linuxbrew) and a `zsh/.config/zsh/os/l
 Casks are macOS-only: give a Linux machine `DOTFILES_GUI=0`, or guard casks with
 `if OS.mac?` in the Brewfiles. Deferred until there is a Linux box to provision.
 
-## provisioning: improvements queue (2026-08-31 review)
+## Secrets out of env.local
 
-Ranked by payoff; each stands alone.
-
-### 1. ~~Brewfiles~~ — done (layered: base, profile, machine).
-
-### 2. ~~`dot update` entrypoint~~ — done (`dot doctor | diff | update`).
-
-### 3. CI smoke test
-GitHub Action: `/bin/bash -n` + shellcheck over install/setup/packages scripts,
-then `./install --dry-run` with a scratch HOME and
-DOTFILES_MACHINE/DOTFILES_PROFILE set (no stubs needed any more). Optional macOS runner
-job running the real flow end-to-end (runners ship with brew). Guards the
-bare-machine path, which is exercised least and breaks most.
-
-### 4. Secrets out of plaintext env.local
-Plan: Bitwarden CLI, lazy-loaded in init.zsh (fetch on first use, not per
-shell) so startup stays fast. Today env.local is outside the repo
-(~/.config/dotfiles, mode 600), but it still exports every token to every
-process the shell starts.
-
-### 5. Smaller
-- `mise` could replace nvm + the ensure_node deferral machinery with one brew
-  formula. Toolchain change, not a cleanup — only if nvm chafes.
+Plan: Bitwarden CLI, loaded lazily in init.zsh (on first use, not per shell) so
+startup stays fast. Today env.local is outside the repo (~/.config/dotfiles,
+mode 600), but it still exports every token to every process the shell starts.
 
 ## Rex (Superlogical) — next
 

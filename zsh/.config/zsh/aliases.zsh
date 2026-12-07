@@ -48,9 +48,6 @@ alias tls='tmux ls'
 ### LAZYGIT
 alias lg='lazygit'
 
-### TASKWARRIOR
-alias tt='taskwarrior-tui'
-
 ### Utils
 #### [date] [e]nhanced
 alias datee='echo "Today 📅"; echo "- Week: $(date +%Y-W%V)"; echo "- Quarter: $(date +%Y)-Q$((($(date +%m | sed "s/^0*//") - 1) / 3 + 1))"; echo "- Month: $(date +%B)"; echo "- Left in year: $(($(date -j -f "%Y-%m-%d" "$(date +%Y)-12-31" +%j) - $(date +%j)))"'
