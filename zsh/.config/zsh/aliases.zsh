@@ -1,12 +1,9 @@
 # ALIASES
-alias brewup="brew update; brew upgrade; brew cleanup; brew doctor"
+# Trimmed to what shell history shows in use (see TODO.md, "Usage re-check").
 alias szsh="source ~/.config/zsh/.zshrc"
 alias v='nvim'
 alias c='claude'
 alias oc='opencode'
-
-## GIT
-alias gcnv='git commit --no-verify -m'
 
 ### USEFUL TERMINAL
 #### [l]ist all files with git status, directories first (dot files and directories first), alpabetically
@@ -25,21 +22,26 @@ eza --color=always --long --icons=always --no-user --no-permissions --sort modif
 #### [h]istory [t]ime
 alias ht="fc -rlt '%Y-%m-%d %H:%M:%S' 1"
 
-### COMMNON DIRECTORIES
-alias proj="cd ~/work"
-alias pproj="cd ~/code"
-
-### PYTHON venvs 
-alias ve='python3 -m venv ./.venv'
-alias va='source ./.venv/bin/activate'
-
-### DOCKER utils
-alias dockersh="docker run -it --privileged --pid=host debian nsenter -t 1 -m -u -n -i sh"
+### DOCKER
+alias dcps="docker compose ps"
 alias dcpsp="docker compose ps --format=json | jq -r '. | [.Name, \"\(.State) \(.Health | if . == \"healthy\" then \"(healthy)\" else \"\" end)\"] | @tsv' | (echo -e \"Name\tStatus\"; cat) | column -t"
 
 ### KUBE
+alias k=kubectl
 alias kx="kubectx"
 alias kns="kubens"
+alias kaf='kubectl apply -f'
+alias keti='kubectl exec -t -i'
+alias kga='kubectl get all'
+alias kgp='kubectl get pods'
+alias kgpa='kubectl get pods --all-namespaces'
+alias kgpw='kgp --watch'
+alias kdp='kubectl describe pods'
+alias kgd='kubectl get deployment'
+alias kdd='kubectl describe deployment'
+alias kgj='kubectl get job'
+alias kdelj='kubectl delete job'
+alias klf='kubectl logs -f'
 
 ### TMUX
 alias ta='tmux a'
@@ -53,7 +55,3 @@ alias lg='lazygit'
 alias datee='echo "Today 📅"; echo "- Week: $(date +%Y-W%V)"; echo "- Quarter: $(date +%Y)-Q$((($(date +%m | sed "s/^0*//") - 1) / 3 + 1))"; echo "- Month: $(date +%B)"; echo "- Left in year: $(($(date -j -f "%Y-%m-%d" "$(date +%Y)-12-31" +%j) - $(date +%j)))"'
 #### [habits] streak tracker
 alias habits='habits-streak.py ~/code/my-vault/02-Areas/habits/habit-tracking.md'
-
-### Tool-specific alias modules (extracted from the old oh-my-zsh plugins)
-source "$ZDOTDIR/kubectl-aliases.zsh" # kgp/k/kl/... + kj/kjx/ky helpers
-source "$ZDOTDIR/docker-aliases.zsh"  # dcup/dclf/dcupd/...
