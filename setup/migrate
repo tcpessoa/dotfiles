@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Move machine-local files out of the repo, into the places this layout expects.
+# Idempotent: on an up-to-date machine it does nothing. Run by setup/bootstrap,
+# so pulling the repo on another machine and running ./install (or `dot update`)
+# migrates it too.
+#
+#   zsh/.config/zsh/env.local      -> ~/.config/dotfiles/env.local (mode 600)
+#   git/.config/git/config-work    -> ~/.config/dotfiles/gitconfig-work
+#   zsh/.config/zsh/.zsh_history   -> $XDG_STATE_HOME/zsh/history
+#   zsh/.config/zsh/.zcompdump*    -> deleted (a cache, regenerated on next shell)
+#
+# Other untracked files inside stow packages (things tools installed through a
+# folded symlink) are handled by setup/sync-stow, which moves them to $HOME.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib.sh"
+dotfiles_args "$@"
+ROOT="$(dotfiles_root)"
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}"
+
+moved=0
+
+# move_out <repo-relative src> <dest> [mode]
+move_out() {
+  local src="$ROOT/$1" dest="$2" mode="${3:-}"
+  [[ -e "$src" && ! -L "$src" ]] || return 0
+  if [[ -e "$dest" ]]; then
+    warn "Both $1 and $dest exist — keeping $dest, leaving the old file for you to compare."
+    return 0
+  fi
+  move_path "$src" "$dest"
+  [[ -n "$mode" ]] && run chmod "$mode" "$dest"
+  dry || say "Moved $1 -> $dest"
+  moved=1
+}
+
+move_out zsh/.config/zsh/env.local    "$DOTFILES_ENV_FILE" 600
+move_out git/.config/git/config-work  "$DOTFILES_LOCAL_DIR/gitconfig-work"
+move_out zsh/.config/zsh/.zsh_history "$STATE/zsh/history" 600
+
+for f in "$ROOT"/zsh/.config/zsh/.zcompdump*; do
+  [[ -e "$f" ]] || continue
+  run rm -f "$f"
+  moved=1
+done
+
+# Secrets file must not be world-readable, wherever it came from.
+if [[ -f "$DOTFILES_ENV_FILE" ]] && [[ "$(stat -f %Lp "$DOTFILES_ENV_FILE" 2>/dev/null || stat -c %a "$DOTFILES_ENV_FILE")" != "600" ]]; then
+  run chmod 600 "$DOTFILES_ENV_FILE"
+fi
+
+[[ "$moved" == 1 ]] || say "Nothing to migrate."
+exit 0

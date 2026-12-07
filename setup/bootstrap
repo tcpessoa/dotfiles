@@ -1,115 +1,107 @@
 #!/usr/bin/env bash
-# OS-agnostic bootstrap: OS prerequisites, host identity, machine-local env,
-# shell, standalone zsh plugins, tmux plugin manager, submodules.
-# OS-specific prerequisites (package manager, compilers, GUI defaults) live in os/<os>.
+# OS prerequisites, machine identity, machine-local files, shell, zsh plugins,
+# TPM, submodules. OS-specific steps (Homebrew, GUI defaults) live in os/<os>.
+#
+# Machine identity is asked once and saved to ~/.config/dotfiles/machine:
+#   DOTFILES_MACHINE  name; picks packages/machines/<name>.Brewfile (optional)
+#   DOTFILES_PROFILE  work | personal; picks packages/profiles/<profile>.Brewfile,
+#                     zsh/.config/zsh/profiles/<profile>.zsh and the Claude layout
+#   DOTFILES_GUI      1 | 0; 0 leaves out every cask (GUI apps, fonts)
+# Answer up front with env vars: DOTFILES_MACHINE=axiom DOTFILES_PROFILE=personal ./install
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
+dotfiles_args "$@"
 ROOT="$(dotfiles_root)"
-
 OS="$(dotfiles_os)"
-say "Bootstrapping for $OS"
 
+say "Bootstrapping for $OS"
 dotfiles_sudo_keepalive
 
-# 1. OS-specific prerequisites (Xcode/brew on macOS; apt/pacman later on Linux).
+# 1. OS-specific prerequisites (Xcode CLT + Homebrew on macOS).
 OS_SCRIPT="$SCRIPT_DIR/os/$OS"
 if [[ -x "$OS_SCRIPT" ]]; then
   "$OS_SCRIPT"
 else
   warn "No OS bootstrap script for '$OS' ($OS_SCRIPT) — skipping OS-specific setup."
 fi
-
-# 2. Homebrew onto PATH for the rest of THIS process (the installer only prints it).
 dotfiles_brew_shellenv || true
 
-# 3. Host identity. packages/install resolves packages/group/<host> from this name;
-#    if it does not match a group dir, the install silently does nothing — so settle
-#    the name and the group here, before any package work starts.
-resolve_host() {
-  local current want group_dir existing choice src
-  current="$(dotfiles_host)"
-  want="$(ask "Hostname for this machine" "$current")"
-
-  if [[ "$want" != "$current" ]]; then
-    if [[ "$OS" == "macos" ]]; then
-      say "Setting hostname to '$want'"
-      dotfiles_set_host "$want"
-    else
-      warn "Not macOS — set the hostname to '$want' yourself; continuing with '$current'."
-      want="$current"
-    fi
-  fi
-
-  group_dir="$ROOT/packages/group/$want"
-  [[ -d "$group_dir" ]] && { say "Package group: $want"; return 0; }
-
-  warn "No package group for '$want' — packages/install would install nothing."
-  existing=""
-  for d in "$ROOT"/packages/group/*/; do
-    [[ -d "$d" ]] && existing="$existing $(basename "$d")"
+# 2. Machine identity. Asked once; afterwards the file is the answer, so a host
+#    rename (macOS does this on its own) changes nothing.
+dotfiles_load_env   # legacy WORK_ENV seeds the profile default
+dotfiles_load_machine
+if ! dotfiles_has_machine_file; then
+  say "Naming this machine (saved to $DOTFILES_MACHINE_FILE)"
+  known="$(cd "$ROOT/packages/machines" 2>/dev/null && ls -- *.Brewfile 2>/dev/null | sed 's/\.Brewfile$//' | tr '\n' ' ' || true)"
+  DOTFILES_MACHINE="$(ask "Machine name (known: ${known:-none})" "$DOTFILES_MACHINE")"
+  while :; do
+    DOTFILES_PROFILE="$(ask "Profile: work or personal" "$DOTFILES_PROFILE")"
+    case "$DOTFILES_PROFILE" in work|personal) break ;; *) warn "Answer work or personal." ;; esac
   done
-  choice="$(ask "Seed group '$want' from an existing host, or 'new' for base only?$existing" "new")"
-
-  mkdir -p "$group_dir"
-  ln -sfn ../base "$group_dir/base"
-  src="$ROOT/packages/group/$choice"
-  if [[ "$choice" != "new" && -f "$src/host" ]]; then
-    cp "$src/host" "$group_dir/host"
-    [[ -f "$src/gui" ]] && cp "$src/gui" "$group_dir/gui"
-    say "Created packages/group/$want (seeded from $choice)"
+  if ask_yn "Install GUI apps and fonts (casks) on this machine?" "$([[ "$DOTFILES_GUI" == 1 ]] && echo y || echo n)"; then
+    DOTFILES_GUI=1
   else
-    printf '# Host-only packages for %s. Shared ones live in packages/group/base.\n' "$want" > "$group_dir/host"
-    say "Created packages/group/$want (base only)"
+    DOTFILES_GUI=0
   fi
-}
-resolve_host
+  if [[ "$OS" == "macos" && "$(dotfiles_hostname)" != "$DOTFILES_MACHINE" ]] \
+     && ask_yn "Also rename this Mac to '$DOTFILES_MACHINE' (cosmetic, needs sudo)?" n; then
+    dotfiles_set_hostname "$DOTFILES_MACHINE"
+  fi
+fi
+# Rewritten every run (only when it changed) so DOTFILES_DIR follows the repo if it moves.
+machine_file_body="$(printf '%s\n' \
+  "# This machine's identity. Written by setup/bootstrap; never committed." \
+  "export DOTFILES_MACHINE=$DOTFILES_MACHINE" \
+  "export DOTFILES_PROFILE=$DOTFILES_PROFILE" \
+  "export DOTFILES_GUI=$DOTFILES_GUI" \
+  "export DOTFILES_DIR=$ROOT")"
+if [[ "$(cat "$DOTFILES_MACHINE_FILE" 2>/dev/null)" != "$machine_file_body" ]]; then
+  printf '%s\n' "$machine_file_body" | put_file "$DOTFILES_MACHINE_FILE"
+fi
+ok "Machine: $DOTFILES_MACHINE ($DOTFILES_PROFILE, gui=$DOTFILES_GUI)"
+[[ -f "$ROOT/packages/machines/$DOTFILES_MACHINE.Brewfile" ]] \
+  || say "No packages/machines/$DOTFILES_MACHINE.Brewfile — base + $DOTFILES_PROFILE packages only. Add one for machine-only extras."
 
-# 4. Machine-local env. env.local is gitignored, so a fresh clone has none — and
-#    WORK_ENV has to exist before step 5 below (the work gitconfig) and before the
-#    first shell. Settle it here rather than leaving it for a later surprise.
-ENV_LOCAL="$ROOT/zsh/.config/zsh/env.local"
-ENV_EXAMPLE="$ROOT/zsh/.config/zsh/env.local.example"
-if [[ ! -f "$ENV_LOCAL" ]]; then
-  say "Creating zsh/.config/zsh/env.local"
-  cp "$ENV_EXAMPLE" "$ENV_LOCAL"
-  if ask_yn "Is this a work machine?" n; then
-    echo 'export WORK_ENV=true' >> "$ENV_LOCAL"
-  fi
+# 3. Move legacy in-repo local files out of the repo.
+"$SCRIPT_DIR/migrate"
+
+# 4. Machine-local env (secrets, toggles). Never in the repo.
+# (In a dry run the legacy in-repo file has not really moved yet; don't double-count it.)
+if [[ ! -f "$DOTFILES_ENV_FILE" && ! -f "$ROOT/zsh/.config/zsh/env.local" ]]; then
+  say "Creating $DOTFILES_ENV_FILE"
+  put_file "$DOTFILES_ENV_FILE" 600 < "$ROOT/zsh/.config/zsh/env.local.example"
   if dotfiles_interactive && ask_yn "Open env.local now to add API keys?" y; then
-    "${EDITOR:-vi}" "$ENV_LOCAL" </dev/tty >/dev/tty 2>&1 || warn "Editor exited non-zero — edit $ENV_LOCAL later."
-  fi
-fi
-dotfiles_load_env
-
-# 5. Work gitconfig, from the template. Only meaningful on a work machine.
-if [[ "${WORK_ENV:-false}" == "true" && ! -f "$ROOT/git/.config/git/config-work" ]]; then
-  say "Creating git/.config/git/config-work from the template"
-  cp "$ROOT/git/.config/git/config-work-template" "$ROOT/git/.config/git/config-work"
-  if dotfiles_interactive && ask_yn "Open config-work now?" y; then
-    "${EDITOR:-vi}" "$ROOT/git/.config/git/config-work" </dev/tty >/dev/tty 2>&1 || true
+    "${EDITOR:-vi}" "$DOTFILES_ENV_FILE" </dev/tty >/dev/tty 2>&1 || warn "Editor exited non-zero — edit $DOTFILES_ENV_FILE later."
   fi
 fi
 
-# 6. Default shell -> zsh (config is framework-free, lives in ~/.config/zsh).
-#    Guard on `command -v zsh` so a fresh Linux box (zsh not yet installed) doesn't error;
-#    re-run after packages install zsh.
+# 5. Work git identity (included for repos under ~/work/), from the template.
+GIT_WORK="$DOTFILES_LOCAL_DIR/gitconfig-work"
+if [[ "$DOTFILES_PROFILE" == "work" && ! -f "$GIT_WORK" && ! -f "$ROOT/git/.config/git/config-work" ]]; then
+  say "Creating $GIT_WORK from the template"
+  put_file "$GIT_WORK" < "$ROOT/git/.config/git/config-work-template"
+  if dotfiles_interactive && ask_yn "Open it now to set your work email and key?" y; then
+    "${EDITOR:-vi}" "$GIT_WORK" </dev/tty >/dev/tty 2>&1 || true
+  fi
+fi
+
+# 6. Default shell -> zsh. Guarded so a fresh Linux box without zsh doesn't error.
 if [[ "$SHELL" != *zsh* ]] && command -v zsh >/dev/null 2>&1; then
   say "Changing default shell to zsh"
-  chsh -s "$(command -v zsh)"
+  run chsh -s "$(command -v zsh)"
 fi
 
 clone_if_missing() {
   local dest="$1" url="$2"
   [[ -d "$dest" ]] && return 0
   say "Cloning ${dest##*/}"
-  git clone --depth=1 "$url" "$dest"
+  run git clone --depth=1 "$url" "$dest"
 }
 
 # 7. Standalone zsh plugins (sourced directly by ~/.config/zsh/.zshrc).
 ZSH_PLUGIN_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/zsh/plugins"
-mkdir -p "$ZSH_PLUGIN_DIR"
 clone_if_missing "$ZSH_PLUGIN_DIR/zsh-syntax-highlighting" https://github.com/zsh-users/zsh-syntax-highlighting.git
 clone_if_missing "$ZSH_PLUGIN_DIR/zsh-autosuggestions"     https://github.com/zsh-users/zsh-autosuggestions.git
 
@@ -117,10 +109,9 @@ clone_if_missing "$ZSH_PLUGIN_DIR/zsh-autosuggestions"     https://github.com/zs
 clone_if_missing "$HOME/.config/tmux/plugins/tpm" https://github.com/tmux-plugins/tpm
 
 # 9. Submodules (nvim), over HTTPS so this needs no SSH key. `sync` rewrites the
-#    URL in an existing clone's .git/config, so machines set up before the switch
-#    from git@ to https:// pick up the new URL instead of failing here.
+#    URL in an existing clone, so machines set up with git@ URLs keep working.
 say "Updating git submodules"
-git -C "$ROOT" submodule sync --recursive >/dev/null
-git -C "$ROOT" submodule update --init --recursive
+run git -C "$ROOT" submodule sync --recursive
+run git -C "$ROOT" submodule update --init --recursive
 
 say "Bootstrap complete"
