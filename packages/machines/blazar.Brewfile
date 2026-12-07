@@ -1,4 +1,4 @@
-# theorem: work MacBook Pro. Also used for personal side projects, so it carries
+# blazar: work MacBook Pro. Also used for personal side projects, so it carries
 # the personal tools too.
 
 tap "stripe/stripe-cli", trusted: true
