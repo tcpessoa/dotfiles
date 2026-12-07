@@ -1,0 +1,190 @@
+#!/usr/bin/env bash
+# dot — manage this machine's dotfiles from anywhere.
+#
+#   dot doctor          is this machine in sync with the repo? (changes nothing)
+#   dot diff            the details: packages missing or unlisted, links and
+#                       Claude config out of date, uncommitted repo changes
+#   dot update [-n]     pull the repo, then ./install (-n: preview only)
+#   dot install [-n]    ./install (-n: preview only)
+#   dot cd              print the repo path: cd "$(dot cd)"
+set -uo pipefail
+
+# Repo root: follow this script's symlink (~/.local/bin/dot -> repo/bin/.local/bin/dot).
+self="$0"
+while [ -L "$self" ]; do
+  d="$(dirname "$self")"; self="$(readlink "$self")"
+  case "$self" in /*) ;; *) self="$d/$self" ;; esac
+done
+ROOT="$(cd "$(dirname "$self")/../../.." && pwd)"
+# shellcheck source=../../../setup/lib.sh
+source "$ROOT/setup/lib.sh"
+dotfiles_brew_shellenv || true
+dotfiles_load_machine
+export HOMEBREW_NO_AUTO_UPDATE=1
+
+issues=0
+bad()  { warn "$*"; issues=$((issues + 1)); }
+
+brewfile() {
+  BREWFILE="$(mktemp -t dotfiles-brewfile)"
+  trap 'rm -f "$BREWFILE"' EXIT
+  dotfiles_combined_brewfile "$BREWFILE"
+}
+
+# Packages in the layers that aren't installed.
+missing_packages() {
+  brew bundle check --verbose --no-upgrade --file="$BREWFILE" 2>&1 \
+    | sed -n 's/^→ \(.*\) needs to be installed\./\1/p'
+}
+
+# Installed formulae/casks/taps that no layer lists. Formulae only count when
+# installed on request (brew leaves), not as some other formula's dependency.
+unlisted_packages() {
+  local leaves
+  leaves=" $(brew leaves --installed-on-request 2>/dev/null | sed 's|.*/||' | tr '\n' ' ') "
+  brew bundle cleanup --formula --cask --tap --file="$BREWFILE" 2>&1 | awk '
+    /^Would uninstall (formulae|casks):/ { kind = ($3 == "casks:") ? "cask" : "brew"; next }
+    /^Would untap:/                     { kind = "tap"; next }
+    /^Would |^Run /                     { kind = ""; next }
+    /^Error: /                          { print "error " $0; next }
+    kind != "" && NF                    { print kind " " $0 }' \
+    | while read -r kind name; do
+        [[ "$kind" == brew && "$leaves" != *" ${name##*/} "* ]] && continue
+        echo "$kind $name"
+      done
+}
+
+# A brew error (an untrusted tap, say) would otherwise read as "nothing to report".
+brew_error() { grep '^error ' | head -1 | sed 's/^error Error: //'; }
+
+# What setup/sync-stow and setup/claude would change, as their dry runs print it.
+pending() {
+  DOTFILES_DRY_ANNOUNCED=1 "$ROOT/setup/$1" --dry-run 2>&1 \
+    | sed $'s/\x1b\\[[0-9;]*m//g' | grep 'would' | sed 's/^.*would:\{0,1\}[[:space:]]*//'
+}
+
+cmd_doctor() {
+  say "Machine"
+  if dotfiles_has_machine_file; then
+    ok "$DOTFILES_MACHINE ($DOTFILES_PROFILE, gui=$DOTFILES_GUI)"
+  else
+    bad "No machine file ($DOTFILES_MACHINE_FILE) — run ./install to name this machine."
+  fi
+  [[ -z "${DOTFILES_DIR:-}" || "${DOTFILES_DIR:-}" == "$ROOT" ]] \
+    || bad "DOTFILES_DIR is $DOTFILES_DIR but the repo is $ROOT — run ./install."
+
+  say "Local files (~/.config/dotfiles)"
+  if [[ -f "$DOTFILES_ENV_FILE" ]]; then
+    mode="$(stat -f %Lp "$DOTFILES_ENV_FILE" 2>/dev/null || stat -c %a "$DOTFILES_ENV_FILE")"
+    [[ "$mode" == 600 ]] && ok "env.local (600)" || bad "env.local is mode $mode, should be 600."
+  else
+    bad "No env.local — run ./install."
+  fi
+  if [[ "$DOTFILES_PROFILE" == work ]]; then
+    [[ -f "$DOTFILES_LOCAL_DIR/gitconfig-work" ]] && ok "gitconfig-work" || bad "No gitconfig-work: work repos use your personal git identity."
+  fi
+  [[ -e "$ROOT/zsh/.config/zsh/env.local" || -e "$ROOT/git/.config/git/config-work" ]] \
+    && bad "Old local files still inside the repo — run ./install (setup/migrate moves them)."
+
+  say "Toolchain"
+  if [[ "$(dotfiles_os)" == macos ]]; then
+    clt="$(pkgutil --pkg-info=com.apple.pkg.CLTools_Executables 2>/dev/null | sed -n 's/^version: //p')"
+    os="$(sw_vers -productVersion)"
+    if ! xcode-select -p >/dev/null 2>&1; then
+      bad "Xcode Command Line Tools are not installed."
+    elif [[ -z "$clt" ]]; then
+      bad "Command Line Tools have no install receipt, so brew can't tell if they support macOS $os and won't build from source. Reinstall them from Software Update (or: sudo rm -rf /Library/Developer/CommandLineTools; xcode-select --install)."
+    elif [[ "${clt%%.*}" -lt "${os%%.*}" ]]; then
+      bad "Command Line Tools $clt are older than macOS $os: brew can't build from source. Update them in Software Update."
+    else
+      ok "Command Line Tools $clt"
+    fi
+  fi
+
+  say "Packages"
+  if command -v brew >/dev/null 2>&1; then
+    brewfile
+    n_missing="$(missing_packages | grep -c .)"
+    unlisted="$(unlisted_packages)"
+    err="$(printf '%s\n' "$unlisted" | brew_error)"
+    n_unlisted="$(printf '%s\n' "$unlisted" | grep -vc '^error \|^$')"
+    [[ "$n_missing" == 0 ]] && ok "Everything in the Brewfiles is installed" || bad "$n_missing missing (dot diff; ./packages/install)"
+    if [[ -n "$err" ]]; then
+      bad "Can't compare installed packages: $err (./packages/install trusts the Brewfile's taps)"
+    elif [[ "$n_unlisted" == 0 ]]; then
+      ok "Nothing installed outside the Brewfiles"
+    else
+      bad "$n_unlisted installed but not in any Brewfile (dot diff)"
+    fi
+  else
+    bad "Homebrew is not installed."
+  fi
+
+  say "Links"
+  [[ -z "$(pending sync-stow)" ]] && ok "Configs linked" || bad "Configs out of date (dot diff; ./setup/sync-stow)"
+  [[ -z "$(pending claude)" ]] && ok "Claude config" || bad "Claude config out of date (dot diff; ./setup/claude)"
+  [[ "$DOTFILES_PROFILE" == work && -d "$HOME/.claude-work" ]] \
+    && warn "~/.claude-work is unused now (work is ~/.claude). Delete it when you no longer need its history."
+
+  say "Repo"
+  changes="$(git -C "$ROOT" status --porcelain | grep -c .)"
+  [[ "$changes" == 0 ]] && ok "Clean" || warn "$changes uncommitted change(s)"
+  ahead_behind="$(git -C "$ROOT" rev-list --left-right --count '@{u}...HEAD' 2>/dev/null)"
+  if [[ -n "$ahead_behind" ]]; then
+    set -- $ahead_behind
+    [[ "$1" != 0 ]] && warn "$1 commit(s) to pull (dot update)"
+    [[ "$2" != 0 ]] && warn "$2 commit(s) not pushed"
+  fi
+
+  echo >&2
+  if [[ "$issues" == 0 ]]; then ok "All good."; else warn "$issues issue(s)."; return 1; fi
+}
+
+cmd_diff() {
+  local out
+  if command -v brew >/dev/null 2>&1; then
+    brewfile
+    out="$(missing_packages)"
+    if [[ -n "$out" ]]; then
+      say "In the Brewfiles, not installed (./packages/install):"
+      printf '%s\n' "$out" | sed 's/^/     /' >&2
+    fi
+    out="$(unlisted_packages)"
+    err="$(printf '%s\n' "$out" | brew_error)"
+    [[ -n "$err" ]] && warn "Can't compare installed packages: $err"
+    out="$(printf '%s\n' "$out" | grep -v '^error ' || true)"
+    if [[ -n "$out" ]]; then
+      say "Installed, in no Brewfile — add to packages/machines/$DOTFILES_MACHINE.Brewfile (or a profile), or uninstall:"
+      printf '%s\n' "$out" | sed 's/^\([a-z]*\) \(.*\)/     \1 "\2"/' >&2
+    fi
+  fi
+  out="$(pending sync-stow)"
+  [[ -n "$out" ]] && { say "Config links (./setup/sync-stow):"; printf '%s\n' "$out" | sed 's/^/     /' >&2; }
+  out="$(pending claude)"
+  [[ -n "$out" ]] && { say "Claude config (./setup/claude):"; printf '%s\n' "$out" | sed 's/^/     /' >&2; }
+  out="$(git -C "$ROOT" status --short)"
+  [[ -n "$out" ]] && { say "Uncommitted in $ROOT:"; printf '%s\n' "$out" | sed 's/^/     /' >&2; }
+  return 0
+}
+
+cmd_update() {
+  dotfiles_args "$@"
+  if dry; then
+    git -C "$ROOT" fetch --quiet && \
+      git -C "$ROOT" log --oneline 'HEAD..@{u}' | sed 's/^/   would pull: /' >&2
+  else
+    say "Pulling $ROOT"
+    git -C "$ROOT" pull --rebase --autostash || die "Pull failed — resolve it in $ROOT, then re-run."
+  fi
+  "$ROOT/install" "$@"
+}
+
+case "${1:-}" in
+  doctor)  cmd_doctor ;;
+  diff)    cmd_diff ;;
+  update)  shift; cmd_update "$@" ;;
+  install) shift; "$ROOT/install" "$@" ;;
+  cd)      echo "$ROOT" ;;
+  ""|-h|--help|help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$self" ;;
+  *) die "Unknown command: $1 (dot help)" ;;
+esac
