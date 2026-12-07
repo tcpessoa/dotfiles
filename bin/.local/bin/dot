@@ -6,7 +6,10 @@
 #                       Claude config out of date, uncommitted repo changes
 #   dot update [-n]     git pull, then ./install
 #   dot install [-n]    ./install alone
+#   dot upgrade [-n]    upgrade what's installed: brew, rust, uv tools, npm
+#                       globals, tmux and nvim plugins
 #                       -n, --dry-run: print what would change, change nothing
+#                       (upgrade -n still fetches the package lists)
 #   dot cd              print the repo path: cd "$(dot cd)"
 set -uo pipefail
 
@@ -22,6 +25,7 @@ source "$ROOT/setup/lib.sh"
 dotfiles_brew_shellenv || true
 dotfiles_load_machine
 export HOMEBREW_NO_AUTO_UPDATE=1
+UPGRADE_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/last-upgrade"
 
 issues=0
 bad()  { warn "$*"; issues=$((issues + 1)); }
@@ -117,6 +121,16 @@ cmd_doctor() {
     else
       bad "$n_unlisted installed but not in any Brewfile (dot diff)"
     fi
+    # Outdated is a nudge, not an issue. Counted against the last `brew update`.
+    n_outdated="$(brew outdated --quiet 2>/dev/null | grep -c .)"
+    last="$(cat "$UPGRADE_STAMP" 2>/dev/null || true)"
+    if [[ -n "$last" ]]; then
+      last="$(( ($(date +%s) - last) / 86400 )) days ago"
+    else
+      last="never"
+    fi
+    [[ "$n_outdated" == 0 ]] && ok "Brew packages up to date" \
+      || warn "$n_outdated brew packages outdated; last dot upgrade: $last (dot upgrade -n to see them)"
   else
     bad "Homebrew is not installed."
   fi
@@ -180,10 +194,74 @@ cmd_update() {
   "$ROOT/install" "$@"
 }
 
+# Git checkouts under <dir> with new commits upstream: "<name> +<count>".
+# Fetches each one (8 at a time); the checkouts themselves don't move.
+git_behind() {
+  [[ -d "$1" ]] || return 0
+  find "$1" -mindepth 1 -maxdepth 1 -type d -print0 | xargs -0 -P 8 -I{} sh -c '
+    git -C "$1" fetch -q 2>/dev/null
+    n=$(git -C "$1" rev-list --count HEAD..origin/HEAD 2>/dev/null || echo 0)
+    [ "$n" -gt 0 ] && echo "${1##*/} +$n"; true' _ {} | sort
+}
+
+# Upgrade what's installed: brew, rust, uv tools, npm globals, tmux and nvim
+# plugins. Never runs on its own; `dot doctor` says when it's due. With -n it
+# fetches the package lists and prints what would change.
+cmd_upgrade() {
+  dotfiles_args "$@"
+  local out lock="$ROOT/nvim/lazy-lock.json"
+  show() { if [[ -n "$1" ]]; then printf '%s\n' "$1" | sed 's/^/   would upgrade: /' >&2; else ok "Up to date"; fi; }
+
+  if command -v brew >/dev/null 2>&1; then
+    say "Homebrew"
+    brew update --quiet >/dev/null 2>&1 || warn "brew update failed; using the package list it already has."
+    if dry; then show "$(brew outdated --verbose 2>/dev/null)"
+    else brew upgrade || warn "Some upgrades failed (listed above)."; brew cleanup --quiet || true; fi
+  fi
+  if command -v rustup >/dev/null 2>&1; then
+    say "Rust"
+    if dry; then show "$(rustup check 2>/dev/null | grep 'update available' || true)"
+    else rustup update || warn "rustup update failed."; fi
+  fi
+  if command -v uv >/dev/null 2>&1; then
+    say "uv tools"
+    if dry; then show "$(uv tool list --outdated 2>/dev/null | grep -v '^-' || true)"
+    else uv tool upgrade --all || warn "uv tool upgrade failed."; fi
+  fi
+  if command -v npm >/dev/null 2>&1; then
+    say "npm globals"
+    if dry; then show "$(npm outdated -g --parseable 2>/dev/null | awk -F: '{ n = $3; sub(/@[^@]*$/, "", n); c = $3; sub(/.*@/, "", c); l = $4; sub(/.*@/, "", l); print n " " c " -> " l }' || true)"
+    else npm update -g || warn "npm update -g failed."; fi
+  fi
+  if [[ -x "$HOME/.config/tmux/plugins/tpm/bin/update_plugins" ]]; then
+    say "tmux plugins"
+    if dry; then show "$(git_behind "$HOME/.config/tmux/plugins")"
+    else "$HOME/.config/tmux/plugins/tpm/bin/update_plugins" all >/dev/null || warn "tmux plugin update failed."; fi
+  fi
+  if command -v nvim >/dev/null 2>&1 && [[ -f "$lock" ]]; then
+    say "Neovim plugins"
+    if dry; then
+      out="$(git_behind "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy")"
+      show "$out"
+      [[ -n "$out" ]] && would "rewrite nvim/lazy-lock.json (counts are new upstream commits; plugins pinned to a version move less)"
+    else
+      nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || warn "Lazy sync failed — run :Lazy sync in nvim."
+      out="$(git -C "$ROOT/nvim" diff --stat -- lazy-lock.json)"
+      [[ -n "$out" ]] && say "lazy-lock.json changed. Commit it in the nvim fork, then the submodule bump here."
+    fi
+  fi
+
+  if ! dry; then
+    mkdir -p "$(dirname "$UPGRADE_STAMP")" && date +%s > "$UPGRADE_STAMP"
+    ok "Upgraded. Open a new terminal for the new versions."
+  fi
+}
+
 case "${1:-}" in
   doctor)  cmd_doctor ;;
   diff)    cmd_diff ;;
   update)  shift; cmd_update "$@" ;;
+  upgrade) shift; cmd_upgrade "$@" ;;
   install) shift; "$ROOT/install" "$@" ;;
   cd)      echo "$ROOT" ;;
   ""|-h|--help|help) sed -n '2,/^[^#]/{/^#/s/^# \{0,1\}//p;}' "$self" ;;

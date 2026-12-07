@@ -41,12 +41,14 @@ Each step runs on its own too, and each takes `--dry-run` and `--yes`.
 dot doctor      # is this machine in sync with the repo? changes nothing
 dot diff        # the details: packages missing or unlisted, links, Claude config, repo
 dot update      # git pull, then ./install    (dot update -n to preview)
+dot upgrade     # newer brew, rust, uv, npm, tmux and nvim plugin versions (-n to preview)
 cd "$(dot cd)"  # jump to the repo
 ```
 
 Editing an already-linked config is live on save. A new file needs
 `./setup/sync-stow` (or `dot update`); a package change needs
-`./packages/install`.
+`./packages/install`. Nothing upgrades on its own: `dot doctor` shows how many
+brew packages are outdated and when `dot upgrade` last ran.
 
 ## Machines and profiles
 
