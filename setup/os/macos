@@ -60,7 +60,7 @@ configure_finder() {
     # Restart Finder to apply changes
     run killall Finder
 
-    echo "Finder preferences updated!"
+    dry || echo "Finder preferences updated!"
 }
 
 configure_dock() {
@@ -78,7 +78,7 @@ configure_dock() {
     # Restart Dock to apply changes
     run killall Dock
 
-    echo "Dock preferences updated!"
+    dry || echo "Dock preferences updated!"
 }
 
 configure_system() {
@@ -105,7 +105,7 @@ configure_system() {
     # Restart SystemUIServer to apply changes
     run killall SystemUIServer
 
-    echo "System preferences updated!"
+    dry || echo "System preferences updated!"
 }
 
 check_setting() {
@@ -164,7 +164,7 @@ if [[ "${DOTFILES_MACOS_DEFAULTS:-}" == "force" || ! -f "$DEFAULTS_MARKER" ]]; t
     fi
 
     dry || { mkdir -p "${DEFAULTS_MARKER%/*}" && : > "$DEFAULTS_MARKER"; }
-    echo "macOS defaults applied."
+    dry || echo "macOS defaults applied."
 else
     echo "macOS defaults already applied (marker: $DEFAULTS_MARKER) — skipping."
     echo "Re-apply with: DOTFILES_MACOS_DEFAULTS=force ./setup/os/macos"
