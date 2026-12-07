@@ -1,116 +1,96 @@
 # dotfiles
 
-Dotfiles managed with stow, per-host package lists, and a personal/work split
-for git and zsh.
+Configs linked into `$HOME` with stow, packages from layered Brewfiles, and a
+machine file that says which machine this is and whether it's a work or a
+personal one.
 
-## Layout
+## Provision a machine
 
-- `setup/init` — pre-clone bootstrap for a bare machine: Xcode CLT, Homebrew, clone, then `./install`.
-- `install` — single entrypoint once the repo exists: bootstrap → packages → stow → postinstall.
-- `setup/bootstrap` — host identity, `env.local`, shell, zsh plugins, TPM, submodules; dispatches to `setup/os/<os>`.
-- `setup/sync-stow` — symlinks the config packages into `$HOME`.
-- `setup/postinstall` — `gh auth login`, optional HTTPS→SSH remote upgrade, tmux + nvim plugins.
-- `packages/group/<host>/` — package lists: shared `base` (symlinked in), a `host` file, an optional `gui` file (casks, opt-in).
-
-Each script has a header comment with the details.
-
-# Provision a machine
-
-## From scratch (no git, no brew, no SSH key)
+Bare machine (no git, no brew, no SSH key):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/tcpessoa/dotfiles/main/setup/init | bash
 ```
 
-You get asked three things — hostname, work-or-personal, GUI apps — each
-pre-filled with a sane default, plus a browser tab for `gh auth login` and an
-editor for API keys.
-
-> [!note] No SSH key is needed
-> The clone and the nvim submodule use HTTPS. `setup/postinstall` offers to
-> generate a key, add it to GitHub, and flip `origin` to SSH at the end —
-> decline it and nothing breaks.
-
-## If the repo is already cloned
+Repo already cloned:
 
 ```sh
-./install
+./install            # everything; safe to re-run
+./install --dry-run  # print what it would change, change nothing
 ```
 
-The steps also run on their own, each idempotent:
+The first run asks three things and saves the answers to
+`~/.config/dotfiles/machine`: the machine name (pre-filled with the hostname),
+the profile (`work` or `personal`), and whether to install GUI apps. After that
+it never asks again, and renaming the host changes nothing. To answer up front:
+`DOTFILES_MACHINE=axiom DOTFILES_PROFILE=personal ./install`.
 
-```sh
-./setup/bootstrap    # Xcode/Homebrew, hostname, env.local, zsh plugins, TPM, submodules
-./packages/install   # CLI tools (incl. stow) for this host
-./setup/sync-stow    # symlink configs into $HOME
-./setup/postinstall  # gh auth, SSH upgrade, tmux + nvim plugins
-```
-
-> `DOTFILES_YES=1` takes the default for every prompt (dry run / CI).
-> The repo works from any path; nothing is hardcoded to `~/dotfiles`.
-
-> macOS GUI defaults (Finder/Dock) apply once, then are skipped on re-runs.
-> Re-apply with `DOTFILES_MACOS_DEFAULTS=force ./setup/os/macos`.
-
-## Hosts and package groups
-
-`packages/install` uses `packages/group/$(scutil --get LocalHostName)`; a
-missing group is a hard error. `setup/bootstrap` asks for the hostname and
-creates the group, seeded from an existing host or just `base`.
-
-To find packages installed on the host but missing from the lists:
-
-```sh
-./packages/analyze
-```
-
-# After I change something — what to run
-
-Configs are stowed as symlinks, so editing an already-stowed file is live on
-save. `./install` is always safe (idempotent), but a targeted script is faster:
-
-| What you changed | What to run |
+| Step | What it does |
 |---|---|
-| An **already-stowed** config (`zsh/…`, `git/…`) | **Nothing** — new shell or `szsh` to reload |
-| A **new package dir** or a file outside a stowed tree | `./setup/sync-stow` |
-| A `packages/group/<host>` file (incl. `gui`) | `./packages/install` |
-| A `defaults write` in `setup/os/macos` | `DOTFILES_MACOS_DEFAULTS=force ./setup/os/macos` |
-| Fresh machine / "make everything right" | `./install` |
-| Bare machine | `curl … setup/init \| bash` (above) |
+| `setup/bootstrap` | Xcode CLT + Homebrew, the machine file, local files, zsh plugins, TPM, nvim submodule |
+| `packages/install` | rustup, nvm + node LTS, then the Brewfile layers |
+| `setup/sync-stow` | links every config file into `$HOME` |
+| `setup/claude` | builds the Claude Code config folders for the profile |
+| `setup/postinstall` | `gh auth login`, HTTPS→SSH remote, tmux and nvim plugins |
 
-# ZSH and env vars
+Each step runs on its own too, and each takes `--dry-run` and `--yes`.
 
-`env.local` is gitignored; `setup/bootstrap` creates it from
-[env.local.example](zsh/.config/zsh/env.local.example). All machine-local env
-vars go there:
+## Day to day: `dot`
 
 ```sh
-export WORK_ENV=true
-export MY_KEY=sk-123
+dot doctor      # is this machine in sync with the repo? changes nothing
+dot diff        # the details: packages missing or unlisted, links, Claude config, repo
+dot update      # git pull, then ./install    (dot update -n to preview)
+cd "$(dot cd)"  # jump to the repo
 ```
 
-`WORK_ENV` drives the work-only shell config and the work gitconfig.
+Editing an already-linked config is live on save. A new file needs
+`./setup/sync-stow` (or `dot update`); a package change needs
+`./packages/install`.
 
-> [!note] Login-shell config lives in `$ZDOTDIR`
-> `~/.zshenv` sets `ZDOTDIR`, so zsh reads `~/.config/zsh/.zprofile` — a file at
-> `~/.zprofile` is never sourced. If you need login-shell setup, that is where
-> it goes.
+## Machines and profiles
 
-# Git
+```
+~/.config/dotfiles/        this machine only, never in git
+  machine                  DOTFILES_MACHINE, DOTFILES_PROFILE, DOTFILES_GUI, DOTFILES_DIR
+  env.local                secrets and toggles (mode 600); safe to copy between machines
+  gitconfig-work           work git identity, used for repos under ~/work/ (work machines)
+  claude-work.json         org-specific Claude settings (work machines)
+  local.zsh                optional: shell config for this machine only
+```
 
-On a work machine, `setup/bootstrap` creates `config-work` from the
-[template](./git/.config/git/config-work-template). Work repos live in
-`~/work/`, personal ones in `~/code/` — the git config and the zsh repo
-functions in [functions.zsh](./zsh/.config/zsh/functions.zsh) assume this.
+The profile picks one layer of each:
 
-# Claude
+| | every machine | profile layer | machine layer |
+|---|---|---|---|
+| packages | `packages/Brewfile` | `packages/profiles/<profile>.Brewfile` | `packages/machines/<name>.Brewfile` |
+| zsh | `zsh/.config/zsh/*` | `zsh/.config/zsh/profiles/<profile>.zsh` | `~/.config/dotfiles/local.zsh` |
+| Claude | `claude/settings/base.json` | `claude/settings/personal.json` or `claude-work.json` | |
 
-The work profile (`~/.claude-work`) isn't set up by this repo — create it
-manually. To reuse skills, symlink them:
-`ln -s ~/dotfiles/claude/.claude/skills ~/.claude-work/skills`.
+A work machine still keeps personal things apart by folder. Repos in `~/work/`
+use the work git identity, and everything else uses the personal one.
 
-# Neovim
+Machines: `axiom` (personal MacBook Air), `theorem` (work MacBook Pro).
+
+## Packages
+
+Brewfiles (`brew bundle`). Casks are skipped on machines with
+`DOTFILES_GUI=0`. To find what's installed but not listed, or listed but not
+installed, run `dot diff`.
+
+## Claude Code
+
+`setup/claude` builds the config folders for the profile:
+
+- **Personal machine:** `~/.claude`.
+- **Work machine:** `~/.claude` for work (the default) and `~/.claude-personal` for personal. Running `claude` in `~/code` or in this repo picks the personal one, like git does by folder. `cme` forces personal from anywhere, and `cw` forces work.
+
+In each folder, `CLAUDE.md` and each skill are links into `claude/`.
+`settings.json` is a real file. It is merged from what Claude wrote, then
+`base.json`, then the profile layer; keys in the layers win.
+
+## Neovim
 
 A submodule of my [kickstart.nvim fork](https://github.com/tcpessoa/kickstart.nvim),
-cloned over HTTPS. `setup/bootstrap` updates it; `setup/postinstall` syncs
-plugins headlessly so the first launch isn't a progress bar.
+cloned over HTTPS and linked whole to `~/.config/nvim`. Plugins are restored
+from its `lazy-lock.json`.

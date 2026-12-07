@@ -25,8 +25,10 @@ input="$(cat)"
 
 j() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
 
-# Record agent state + its tab color as per-window options (one tmux call: this
-# runs on every tool use).
+# The one place agent state leaves this script. It records the state + tab color
+# as tmux window options (one tmux call: this runs on every tool use). Moving to
+# a terminal that reads OSC 7501 (Rex) means adding that report here: see
+# TODO.md, "Rex".
 set_state() {
   local color=""
   case "$1" in
