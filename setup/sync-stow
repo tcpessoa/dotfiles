@@ -1,68 +1,123 @@
 #!/usr/bin/env bash
+# Symlink the config packages into $HOME, one link per file.
+#
+# --no-folding everywhere: stow never links a whole directory, so a tool that
+# writes into ~/.local/bin or ~/.config/zsh writes into a real directory, not
+# into this repo. Running this on a machine stowed the old (folded) way unfolds
+# it: untracked files that landed in the repo through a folded link are moved
+# to where they belong in $HOME, and real files in the way are backed up.
+#
+# Claude config is linked by setup/claude; nvim (a submodule) is one symlink here.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$SCRIPT_DIR/lib.sh"
-
-# Root is derived, not hardcoded: the repo works from any path.
+dotfiles_args "$@"
 ROOT="$(dotfiles_root)"
 command -v stow >/dev/null 2>&1 || die "stow is not installed. Run ./packages/install first."
 
-packages=(
-  bin
-  btop
-  ghostty
-  git
-  lazygit
-  starship
-  taskwarrior
-  tmux
-  zsh
-)
+packages=(bin btop ghostty git lazygit starship taskwarrior tmux zsh)
 
-# A stock macOS home has real files (~/.zprofile, ~/.zshrc) exactly where stow
-# wants to put symlinks, and stow refuses to clobber them. Move them aside once,
-# into a timestamped dir, so a fresh machine doesn't need manual cleanup.
-BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
-backup_conflicts() {
-  local pkg="$1" f rel target resolved
-  [[ -d "$ROOT/$pkg" ]] || return 0
-  while IFS= read -r f; do
-    rel="${f#"$ROOT/$pkg/"}"
-    target="$HOME/$rel"
-    [[ -e "$target" && ! -L "$target" ]] || continue
-    # A previous run may have folded a whole directory into one symlink (e.g.
-    # ~/.local -> repo/bin/.local). The file then resolves THROUGH that link back
-    # into the repo, and moving it would relocate the real file out of the repo.
-    # Resolve the parent physically and skip anything already inside ROOT.
-    resolved="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)/$(basename "$target")"
-    case "$resolved" in "$ROOT"/*) continue ;; esac
-    mkdir -p "$(dirname "$BACKUP/$rel")"
-    mv "$target" "$BACKUP/$rel"
-    warn "Backed up $target -> $BACKUP/$rel"
-  done < <(find "$ROOT/$pkg" -type f)
+# Never linked: repo-only files, and machine state that used to live in the repo
+# (setup/migrate moves those out). Perl regexes, matched against the file name.
+ignores=(
+  '\.DS_Store'
+  '\.ignore'
+  '\.zsh_history'
+  '\.zcompdump.*'
+  '\.zwc'
+  'env\.local'
+  'env\.local\.example'
+  '\.zshrc_work'
+  'config-work'
+  'config-work-template'
+)
+stow_ignore_args=()
+for re in "${ignores[@]}"; do stow_ignore_args+=("--ignore=$re"); done
+
+is_ignored() {
+  local name="${1##*/}" re
+  for re in "${ignores[@]}"; do
+    [[ "$name" =~ ^${re}$ ]] && return 0
+  done
+  return 1
 }
 
-for package in "${packages[@]}" claude; do
-  backup_conflicts "$package"
-done
+BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 
-for package in "${packages[@]}"; do
-  stow -R -v -t ~ -d "$ROOT" "$package"
-done
+# 1. Untracked files inside the packages: installed into a folded directory, so
+#    they live in the repo. Park them, and put them back at their $HOME path once
+#    that path is a real directory (step 4).
+strays=()
+while IFS= read -r f; do
+  [[ -n "$f" ]] || continue
+  is_ignored "$f" && continue
+  case "$f" in */plugins/*) continue ;; esac   # TPM's clones (gitignored, not ours)
+  strays+=("$f")
+done < <(git -C "$ROOT" ls-files --others -- "${packages[@]}")
 
-# claude: --no-folding so another package could co-own ~/.claude/* dirs later.
-stow -R --no-folding -v -t ~ -d "$ROOT" claude
-
-# Special case for nvim (submodule) - direct symlink
-if [ -d ~/.config/nvim ] && [ ! -L ~/.config/nvim ]; then
-  die "~/.config/nvim exists as a directory, not a symlink.
-    Remove it manually before running this script:
-      rm -rf ~/.config/nvim"
+PARK="$BACKUP/parked"
+if ! dry; then
+  for f in ${strays[@]+"${strays[@]}"}; do
+    move_path "$ROOT/$f" "$PARK/$f"
+  done
 fi
-mkdir -p ~/.config
-ln -sfn "$ROOT/nvim" ~/.config/nvim
-say "LINK: nvim -> $ROOT/nvim"
 
-[ -d "$BACKUP" ] && say "Pre-existing files were moved to $BACKUP"
-exit 0
+# 2. Real files where a link should go (a stock ~/.zshrc, an app's default
+#    config) are moved aside, never overwritten. Skips anything that already
+#    resolves into the repo through a folded parent.
+git -C "$ROOT" ls-files -- "${packages[@]}" | while IFS= read -r f; do
+  is_ignored "$f" && continue
+  rel="${f#*/}"
+  target="$HOME/$rel"
+  [[ -e "$target" && ! -L "$target" ]] || continue
+  resolved="$(cd "$(dirname "$target")" 2>/dev/null && pwd -P)/$(basename "$target")"
+  case "$resolved" in "$ROOT"/*) continue ;; esac
+  move_path "$target" "$BACKUP/$rel" && warn "Backed up $target -> $BACKUP/$rel"
+done
+
+# 3. Link. -R restows, which also unfolds a directory linked the old way.
+stow_flags=(-R --no-folding -t "$HOME" -d "$ROOT" ${stow_ignore_args[@]+"${stow_ignore_args[@]}"})
+if dry; then
+  # Strays are not parked in a dry run; hide them from stow so the preview
+  # matches what a real run does.
+  for f in ${strays[@]+"${strays[@]}"}; do
+    stow_flags+=("--ignore=$(printf '%s' "${f##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')")
+  done
+  for package in "${packages[@]}"; do
+    stow -n -v "${stow_flags[@]}" "$package" 2>&1 \
+      | grep -vE '^(WARNING: in simulation mode|LINK: .* \(reverts previous action\))' \
+      | sed 's/^/   would: /' >&2 || true
+  done
+else
+  for package in "${packages[@]}"; do
+    stow "${stow_flags[@]}" "$package"
+  done
+fi
+
+# 4. Put parked files at their real $HOME path.
+for f in ${strays[@]+"${strays[@]}"}; do
+  rel="${f#*/}"
+  if dry; then
+    would "move $f out of the repo -> ~/$rel"
+  elif move_path "$PARK/$f" "$HOME/$rel"; then
+    say "Moved $f out of the repo -> ~/$rel"
+  else
+    warn "Left it at $PARK/$f"
+  fi
+done
+
+# 5. nvim is a submodule: one directory symlink, on purpose (lazy-lock.json is tracked).
+if [[ -d "$HOME/.config/nvim" && ! -L "$HOME/.config/nvim" ]]; then
+  die "~/.config/nvim is a directory, not a symlink. Move it aside and re-run."
+fi
+if [[ "$(readlink "$HOME/.config/nvim" 2>/dev/null)" != "$ROOT/nvim" ]]; then
+  run mkdir -p "$HOME/.config"
+  run ln -sfn "$ROOT/nvim" "$HOME/.config/nvim"
+fi
+
+if [[ -d "$BACKUP" ]]; then
+  find "$BACKUP" -type d -empty -delete 2>/dev/null || true
+  [[ -d "$BACKUP" ]] && say "Moved-aside files are in $BACKUP"
+fi
+ok "Configs linked"
