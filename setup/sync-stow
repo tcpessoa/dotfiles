@@ -45,15 +45,18 @@ is_ignored() {
 
 BACKUP="$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)"
 
-# 1. Untracked files inside the packages: installed into a folded directory, so
-#    they live in the repo. Park them, and put them back at their $HOME path once
-#    that path is a real directory (step 4).
+# 1. Untracked files that a tool wrote into the repo through a folded directory
+#    (their $HOME folder is still a link into the repo). Park them, and put them
+#    back at their $HOME path once that folder is real (step 4). Untracked files
+#    whose $HOME folder is already real are new configs you're writing: left alone.
 strays=()
 while IFS= read -r f; do
   [[ -n "$f" ]] || continue
   is_ignored "$f" && continue
   case "$f" in */plugins/*) continue ;; esac   # TPM's clones (gitignored, not ours)
-  strays+=("$f")
+  home_dir="$(dirname "$HOME/${f#*/}")"
+  [[ -L "$home_dir" || -d "$home_dir" ]] || continue
+  case "$(cd "$home_dir" 2>/dev/null && pwd -P)/" in "$ROOT"/*) strays+=("$f") ;; esac
 done < <(git -C "$ROOT" ls-files --others -- "${packages[@]}")
 
 PARK="$BACKUP/parked"
@@ -85,9 +88,17 @@ if dry; then
     stow_flags+=("--ignore=$(printf '%s' "${f##*/}" | sed 's/[][\.*^$+?(){}|]/\\&/g')")
   done
   for package in "${packages[@]}"; do
-    stow -n -v "${stow_flags[@]}" "$package" 2>&1 \
-      | grep -vE '^(WARNING: in simulation mode|LINK: .* \(reverts previous action\))' \
-      | sed 's/^/   would: /' >&2 || true
+    # A restow preview unlinks and relinks every file; drop those no-op pairs.
+    stow -n -v "${stow_flags[@]}" "$package" 2>&1 | awk '
+      /^UNLINK: / { p = substr($0, 9); u[p] = NR; line[NR] = $0; next }
+      /\(reverts previous action\)$/ {
+        split($0, a, " => "); p = substr(a[1], 7)
+        if (p in u) { delete line[u[p]]; delete u[p] }
+        next
+      }
+      /^WARNING: in simulation mode/ { next }
+      { line[NR] = $0 }
+      END { for (i = 1; i <= NR; i++) if (i in line) print "   would: " line[i] }' >&2 || true
   done
 else
   for package in "${packages[@]}"; do
