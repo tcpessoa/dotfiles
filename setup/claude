@@ -15,9 +15,10 @@
 #                                   * claude/settings/base.json * the profile layer.
 #                                   Keys in the layers win, everything else is kept.
 #
-# Profile layers: claude/settings/personal.json (tracked) and, on work machines,
-# ~/.config/dotfiles/claude-work.json (local: names the employer's org and repos,
-# and this repo is public). The first run seeds it from ~/.claude-work/settings.json.
+# The personal folder's layer is claude/settings/personal.json. The work folder
+# has none: work-only keys (model, autoMode, which names the employer's org and
+# repos — this repo is public) live in ~/.claude/settings.json itself, and the
+# merge leaves them alone because no layer sets them.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -28,7 +29,6 @@ SRC="$ROOT/claude"
 dotfiles_load_machine
 command -v jq >/dev/null 2>&1 || { warn "jq is not installed — skipping Claude config (re-run after ./packages/install)."; exit 0; }
 
-WORK_LAYER="$DOTFILES_LOCAL_DIR/claude-work.json"
 LEGACY_WORK_DIR="$HOME/.claude-work"
 
 # link_into <dir> <name> — <dir>/<name> -> repo file; a real file in the way is backed up.
@@ -60,9 +60,9 @@ prune_stale() {
   dry || find "$dir/skills" -mindepth 1 -type d -empty -delete 2>/dev/null || true
 }
 
-# build <dir> <layer.json> <label>
+# build <dir> <layer.json or empty> <label>
 build() {
-  local dir="$1" layer="$2" s current merged
+  local dir="$1" layer="${2:-}" s current merged layer_json='{}'
   say "Claude config: ${dir/#$HOME/~} ($3)"
   [[ -d "$dir" ]] || run mkdir -p "$dir"
 
@@ -85,7 +85,8 @@ build() {
   if [[ -f "$dir/settings.json" && ! -L "$dir/settings.json" ]]; then
     current="$(cat "$dir/settings.json")"
   fi
-  merged="$(jq -s '.[0] * .[1] * .[2]' <(printf '%s' "$current") "$SRC/settings/base.json" "$layer")"
+  [[ -n "$layer" ]] && layer_json="$(cat "$layer")"
+  merged="$(jq -n --argjson c "$current" --slurpfile b "$SRC/settings/base.json" --argjson l "$layer_json" '$c * $b[0] * $l')"
   if [[ -L "$dir/settings.json" ]] || [[ "$(jq -S . <<<"$current")" != "$(jq -S . <<<"$merged")" ]]; then
     if dry; then
       would "update settings.json: $(jq -nr --argjson a "$current" --argjson b "$merged" \
@@ -104,20 +105,7 @@ if [[ -d "$SRC/skills/synced" ]]; then
 fi
 
 if [[ "$DOTFILES_PROFILE" == "work" ]]; then
-  if [[ ! -f "$WORK_LAYER" ]]; then
-    say "Creating $WORK_LAYER (work-only Claude settings, kept out of the repo)"
-    if [[ -f "$LEGACY_WORK_DIR/settings.json" ]]; then
-      jq '{model, autoMode} | with_entries(select(.value != null))' "$LEGACY_WORK_DIR/settings.json" | put_file "$WORK_LAYER"
-    else
-      printf '{}\n' | put_file "$WORK_LAYER"
-    fi
-  fi
-  layer="$WORK_LAYER"
-  if dry && [[ ! -f "$WORK_LAYER" ]]; then   # preview with what the seed would contain
-    layer="$(mktemp)"
-    jq '{model, autoMode} | with_entries(select(.value != null))' "$LEGACY_WORK_DIR/settings.json" > "$layer" 2>/dev/null || printf '{}\n' > "$layer"
-  fi
-  build "$HOME/.claude" "$layer" "work"
+  build "$HOME/.claude" "" "work"
   build "$HOME/.claude-personal" "$SRC/settings/personal.json" "personal"
   [[ -d "$LEGACY_WORK_DIR" ]] && say "~/.claude-work is no longer used (work is ~/.claude now). Delete it once you don't need its history."
 else

@@ -55,7 +55,6 @@ Editing an already-linked config is live on save. A new file needs
   machine                  DOTFILES_MACHINE, DOTFILES_PROFILE, DOTFILES_GUI, DOTFILES_DIR
   env.local                secrets and toggles (mode 600); safe to copy between machines
   gitconfig-work           work git identity, used for repos under ~/work/ (work machines)
-  claude-work.json         org-specific Claude settings (work machines)
   local.zsh                optional: shell config for this machine only
 ```
 
@@ -65,12 +64,12 @@ The profile picks one layer of each:
 |---|---|---|---|
 | packages | `packages/Brewfile` | `packages/profiles/<profile>.Brewfile` | `packages/machines/<name>.Brewfile` |
 | zsh | `zsh/.config/zsh/*` | `zsh/.config/zsh/profiles/<profile>.zsh` | `~/.config/dotfiles/local.zsh` |
-| Claude | `claude/settings/base.json` | `claude/settings/personal.json` or `claude-work.json` | |
+| Claude | `claude/settings/base.json` | `claude/settings/personal.json` (personal folder only) | |
 
 A work machine still keeps personal things apart by folder. Repos in `~/work/`
 use the work git identity, and everything else uses the personal one.
 
-Machines: `axiom` (personal MacBook Air), `theorem` (work MacBook Pro).
+Machines: `axiom` (personal MacBook Air), `blazar` (work MacBook Pro).
 
 ## Packages
 
@@ -87,7 +86,9 @@ installed, run `dot diff`.
 
 In each folder, `CLAUDE.md` and each skill are links into `claude/`.
 `settings.json` is a real file. It is merged from what Claude wrote, then
-`base.json`, then the profile layer; keys in the layers win.
+`base.json`, then the profile layer; keys in the layers win. The work folder has
+no layer: its work-only keys (`model`, `autoMode`, which names the employer's
+org) live in `~/.claude/settings.json` itself and are never overwritten.
 
 ## Neovim
 
