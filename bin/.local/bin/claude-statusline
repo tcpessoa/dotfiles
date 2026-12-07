@@ -93,11 +93,16 @@ human() {
 [ -z "$dir" ] && dir="$PWD"
 config_dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 
-# Work subscription (cw)? The statusline is spawned by claude, so it inherits
-# CLAUDE_CONFIG_DIR from the cw alias; the transcript path is the fallback.
+# Work account? On a work machine (DOTFILES_PROFILE=work, from the machine file)
+# that is every Claude folder except ~/.claude-personal. The statusline is spawned
+# by claude, so it inherits CLAUDE_CONFIG_DIR; the transcript path is the fallback.
 work=0
+if [ "${DOTFILES_PROFILE:-}" = "work" ]; then
+  work=1
+  case "$config_dir" in *claude-personal) work=0 ;; esac
+  case "$transcript" in *.claude-personal/*) work=0 ;; esac
+fi
 case "$config_dir" in *claude-work) work=1 ;; esac
-case "$transcript" in *.claude-work/*) work=1 ;; esac
 
 # Current git branch (cheap — rev-parse only, no status scan).
 branch="$(git -C "$dir" rev-parse --abbrev-ref HEAD 2>/dev/null)"

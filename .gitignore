@@ -4,16 +4,15 @@ tmux/.config/tmux/plugins/*
 # claude CLI launcher — rewritten by claude's auto-updater, must not be committed
 bin/.local/bin/claude
 
-# zsh
+# Machine-local files live in ~/.config/dotfiles, never here. These patterns
+# only guard against the old in-repo locations (setup/migrate moves them out).
 zsh/.config/zsh/.zcompdump*
 zsh/.config/zsh/.zsh_sessions/*
 zsh/.config/zsh/.zsh_history
 zsh/.config/zsh/.zshrc_work
 zsh/.config/zsh/env.local
-
-# git
 git/.config/git/config-work
 
-# claude auto sync
-claude/.claude/skills/synced
-claude/.claude/skills/.trash
+# claude: written by Claude itself through the old linked skills/ folder
+claude/skills/synced
+claude/skills/.trash

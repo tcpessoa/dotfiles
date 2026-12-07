@@ -1,0 +1,126 @@
+#!/usr/bin/env bash
+# Build the Claude Code config folders for this machine's profile.
+#
+#   personal machine:  ~/.claude           personal account
+#   work machine:      ~/.claude           work account (the default)
+#                      ~/.claude-personal  personal account (zsh picks it in ~/code
+#                                          and the dotfiles repo; `cme` anywhere)
+#
+# Into each folder:
+#   CLAUDE.md, CONTEXT.md.example   symlinks to claude/ in the repo
+#   skills/<name>                   one symlink per repo skill; skills installed
+#                                   any other way (and Claude's own skills/synced)
+#                                   stay real, outside the repo
+#   settings.json                   a real file, merged: what Claude itself wrote
+#                                   * claude/settings/base.json * the profile layer.
+#                                   Keys in the layers win, everything else is kept.
+#
+# Profile layers: claude/settings/personal.json (tracked) and, on work machines,
+# ~/.config/dotfiles/claude-work.json (local: names the employer's org and repos,
+# and this repo is public). The first run seeds it from ~/.claude-work/settings.json.
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+source "$SCRIPT_DIR/lib.sh"
+dotfiles_args "$@"
+ROOT="$(dotfiles_root)"
+SRC="$ROOT/claude"
+dotfiles_load_machine
+command -v jq >/dev/null 2>&1 || { warn "jq is not installed — skipping Claude config (re-run after ./packages/install)."; exit 0; }
+
+WORK_LAYER="$DOTFILES_LOCAL_DIR/claude-work.json"
+LEGACY_WORK_DIR="$HOME/.claude-work"
+
+# link_into <dir> <name> — <dir>/<name> -> repo file; a real file in the way is backed up.
+link_into() {
+  local dir="$1" name="$2" target="$SRC/$2" dest="$1/$2"
+  [[ "$(readlink "$dest" 2>/dev/null)" == "$target" ]] && return 0
+  # A folder holding only links (the old per-file stow layout) is just replaced.
+  if [[ -d "$dest" && ! -L "$dest" && -z "$(find "$dest" -type f -print -quit)" ]]; then
+    run rm -rf "$dest"
+  elif [[ -e "$dest" && ! -L "$dest" ]]; then
+    move_path "$dest" "$HOME/.dotfiles-backup/claude-$(date +%Y%m%d-%H%M%S)/${dir##*/}/$name"
+  fi
+  run ln -sfn "$target" "$dest"
+}
+
+# Remove links into the repo that no longer resolve (renamed skills, the old
+# claude/.claude/ layout), then any directory they leave empty.
+prune_stale() {
+  local dir="$1" l
+  while IFS= read -r l; do
+    case "$(readlink "$l")" in
+      *dotfiles/claude/*|"$ROOT"/*)
+        [[ -e "$l" ]] && continue
+        # Inside a skill folder link_into replaces anyway; only report the rest.
+        case "$l" in "$dir"/skills/*/*) dry && continue ;; esac
+        run rm -f "$l" ;;
+    esac
+  done < <(find "$dir" -maxdepth 3 -type l 2>/dev/null)
+  dry || find "$dir/skills" -mindepth 1 -type d -empty -delete 2>/dev/null || true
+}
+
+# build <dir> <layer.json> <label>
+build() {
+  local dir="$1" layer="$2" s current merged
+  say "Claude config: ${dir/#$HOME/~} ($3)"
+  [[ -d "$dir" ]] || run mkdir -p "$dir"
+
+  # A whole skills/ folder linked into the repo (the old manual setup) becomes real.
+  if [[ -L "$dir/skills" ]]; then run rm "$dir/skills"; fi
+  [[ -d "$dir/skills" ]] || run mkdir -p "$dir/skills"
+  prune_stale "$dir"
+
+  link_into "$dir" CLAUDE.md
+  link_into "$dir" CONTEXT.md.example
+  for s in "$SRC"/skills/*/; do
+    s="${s%/}"; s="${s##*/}"
+    [[ "$s" == "synced" ]] && continue   # Claude's own sync cache, not ours
+    link_into "$dir" "skills/$s"
+  done
+
+  # settings.json. A symlink into the repo (old layout) contributes nothing: its
+  # contents are the tracked layers themselves, possibly the wrong profile's.
+  current='{}'
+  if [[ -f "$dir/settings.json" && ! -L "$dir/settings.json" ]]; then
+    current="$(cat "$dir/settings.json")"
+  fi
+  merged="$(jq -s '.[0] * .[1] * .[2]' <(printf '%s' "$current") "$SRC/settings/base.json" "$layer")"
+  if [[ -L "$dir/settings.json" ]] || [[ "$(jq -S . <<<"$current")" != "$(jq -S . <<<"$merged")" ]]; then
+    if dry; then
+      would "update settings.json: $(jq -nr --argjson a "$current" --argjson b "$merged" \
+        '[$b | keys[] as $k | select($a[$k] != $b[$k]) | $k] | join(" ")')"
+    else
+      [[ -L "$dir/settings.json" ]] && rm "$dir/settings.json"
+      printf '%s\n' "$merged" > "$dir/settings.json"
+    fi
+  fi
+}
+
+# The repo's skills/synced is a leftover of the old layout (a skills/ folder
+# linked into the repo); it is a cache Claude rebuilds, so it goes to the backup.
+if [[ -d "$SRC/skills/synced" ]]; then
+  move_path "$SRC/skills/synced" "$HOME/.dotfiles-backup/claude-synced-$(date +%Y%m%d-%H%M%S)" || true
+fi
+
+if [[ "$DOTFILES_PROFILE" == "work" ]]; then
+  if [[ ! -f "$WORK_LAYER" ]]; then
+    say "Creating $WORK_LAYER (work-only Claude settings, kept out of the repo)"
+    if [[ -f "$LEGACY_WORK_DIR/settings.json" ]]; then
+      jq '{model, autoMode} | with_entries(select(.value != null))' "$LEGACY_WORK_DIR/settings.json" | put_file "$WORK_LAYER"
+    else
+      printf '{}\n' | put_file "$WORK_LAYER"
+    fi
+  fi
+  layer="$WORK_LAYER"
+  if dry && [[ ! -f "$WORK_LAYER" ]]; then   # preview with what the seed would contain
+    layer="$(mktemp)"
+    jq '{model, autoMode} | with_entries(select(.value != null))' "$LEGACY_WORK_DIR/settings.json" > "$layer" 2>/dev/null || printf '{}\n' > "$layer"
+  fi
+  build "$HOME/.claude" "$layer" "work"
+  build "$HOME/.claude-personal" "$SRC/settings/personal.json" "personal"
+  [[ -d "$LEGACY_WORK_DIR" ]] && say "~/.claude-work is no longer used (work is ~/.claude now). Delete it once you don't need its history."
+else
+  build "$HOME/.claude" "$SRC/settings/personal.json" "personal"
+fi
+dry || ok "Claude config ready"

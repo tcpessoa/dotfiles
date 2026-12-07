@@ -1,84 +1,9 @@
 {
-  "permissions": {
-    "defaultMode": "auto"
-  },
   "model": "opus",
-  "hooks": {
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "claude-tmux-title working"
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "matcher": "*",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "claude-tmux-title run"
-          }
-        ]
-      }
-    ],
-    "Notification": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "claude-tmux-title notify"
-          }
-        ]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "claude-tmux-title done"
-          }
-        ]
-      }
-    ],
-    "SessionEnd": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "claude-tmux-title clear"
-          }
-        ]
-      }
-    ]
-  },
-  "statusLine": {
-    "type": "command",
-    "command": "claude-statusline"
-  },
   "enabledPlugins": {
     "vercel@claude-plugins-official": true,
-    "swift-lsp@claude-plugins-official": true,
-    "mattpocock-skills@claude-plugins-official": true
+    "swift-lsp@claude-plugins-official": true
   },
-  "modelSettings": {
-    "claude-opus-5-5": {
-      "effortLevel": "high",
-      "autoCompactWindow": 400000
-    }
-  },
-  "tui": "fullscreen",
-  "voice": {
-    "enabled": true,
-    "mode": "hold"
-  },
-  "theme": "dark",
-  "editorMode": "vim",
-  "agentPushNotifEnabled": true,
   "autoMode": {
     "environment": [
       "### Org-wide",
@@ -107,7 +32,5 @@
       "**Org-specific CLIs**: None configured",
       "routine shell/config operations under this repo's own paths (e.g. setup/, packages/, stow targets under $HOME) are typical of this project's normal workflow"
     ]
-  },
-  "voiceEnabled": true,
-  "switchModelsOnFlag": true
+  }
 }
