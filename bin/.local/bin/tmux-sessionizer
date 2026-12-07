@@ -18,7 +18,7 @@ read -r -d '' CONFIG << EOF
       "path": "$HOME/.config/nvim"
     },
     {
-      "path": "$HOME/dotfiles"
+      "path": "${DOTFILES_DIR:-$HOME/dotfiles}"
     }
   ]
 }

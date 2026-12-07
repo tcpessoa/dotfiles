@@ -113,7 +113,7 @@ review_repo() {
 current_dir=$(pwd)
 
 for dir in \
-    "$HOME/dotfiles" \
+    "${DOTFILES_DIR:-$HOME/dotfiles}" \
     "$HOME/.config/nvim" \
     "$HOME/work/"*/ \
     "$HOME/code/"*/; do
@@ -123,7 +123,7 @@ for dir in \
 done
 
 # Also check current directory if it's a git repo and not already covered
-if [[ "$current_dir" != "$HOME/dotfiles" ]] && \
+if [[ "$current_dir" != "${DOTFILES_DIR:-$HOME/dotfiles}" ]] && \
    [[ "$current_dir" != "$HOME/.config/nvim" ]] && \
    [[ ! "$current_dir" =~ ^$HOME/work/ ]] && \
    [[ ! "$current_dir" =~ ^$HOME/code/ ]] && \
