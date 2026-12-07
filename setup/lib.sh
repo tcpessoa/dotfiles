@@ -11,6 +11,14 @@
 # Paths
 # ---------------------------------------------------------------------------
 
+# Same XDG dirs as init.zsh, so scripts and the interactive shell agree on where
+# tools keep state. Homebrew, for one, keeps its tap trust list in
+# $XDG_CONFIG_HOME/homebrew when that is set and in ~/.homebrew when it isn't.
+export XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
+export XDG_CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
+export XDG_DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
+export XDG_STATE_HOME="${XDG_STATE_HOME:-$HOME/.local/state}"
+
 # Repo root, derived from this library's own location: nothing is tied to ~/dotfiles.
 dotfiles_root() {
   cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd
@@ -19,7 +27,7 @@ dotfiles_root() {
 # Machine-only files live here, never in the repo: a stray `git add -f` can't
 # publish them, and copying env.local between machines can't carry the wrong
 # machine name with it.
-DOTFILES_LOCAL_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/dotfiles"
+DOTFILES_LOCAL_DIR="$XDG_CONFIG_HOME/dotfiles"
 DOTFILES_MACHINE_FILE="$DOTFILES_LOCAL_DIR/machine"
 DOTFILES_ENV_FILE="$DOTFILES_LOCAL_DIR/env.local"
 
