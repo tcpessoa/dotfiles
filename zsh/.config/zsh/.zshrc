@@ -1,13 +1,15 @@
 # zmodload zsh/zprof
 source $HOME/.config/zsh/init.zsh
-if [[ "$WORK_ENV" == "true" && -f "$HOME/.config/zsh/.zshrc_work" ]]; then
-    source $HOME/.config/zsh/.zshrc_work
-fi
 
 source $HOME/.config/zsh/settings.zsh
 source $HOME/.config/zsh/aliases.zsh
 source $HOME/.config/zsh/functions.zsh
 source $HOME/.config/zsh/completions.zsh
+
+# Profile layer (tracked: zsh/.config/zsh/profiles/<work|personal>.zsh), then
+# this machine's own additions (untracked: ~/.config/dotfiles/local.zsh).
+[[ -r "$ZDOTDIR/profiles/$DOTFILES_PROFILE.zsh" ]] && source "$ZDOTDIR/profiles/$DOTFILES_PROFILE.zsh"
+[[ -r "$XDG_CONFIG_HOME/dotfiles/local.zsh" ]] && source "$XDG_CONFIG_HOME/dotfiles/local.zsh"
 
 # opencode
 export PATH=$HOME/.opencode/bin:$PATH

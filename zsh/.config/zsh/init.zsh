@@ -16,7 +16,8 @@ zsrc() {
 
 # zsh stuff
 export ZSH_PLUGIN_DIR="$XDG_DATA_HOME/zsh/plugins" # standalone plugins (no framework)
-export HISTFILE="$ZDOTDIR/.zsh_history"
+export HISTFILE="$XDG_STATE_HOME/zsh/history" # outside $ZDOTDIR: that is stowed from the repo
+[[ -d "${HISTFILE:h}" ]] || mkdir -p "${HISTFILE:h}"
 export HISTSIZE=10000
 export SAVEHIST=10000
 
@@ -37,8 +38,12 @@ export PATH="$PATH:$HOME/.local/bin" # My custom bin scrips - `bin/.local/bin/`
 # Rust setup
 [[ -f "$HOME/.cargo/env" ]] && . "$HOME/.cargo/env"
 
-# Load env
-source "$HOME/.config/zsh/env.local" 2>/dev/null || true
+# Machine identity and machine-local env, both written by setup/bootstrap and
+# kept outside the repo (~/.config/dotfiles). The machine file exports
+# DOTFILES_MACHINE / DOTFILES_PROFILE / DOTFILES_DIR.
+[[ -r "$XDG_CONFIG_HOME/dotfiles/machine" ]] && source "$XDG_CONFIG_HOME/dotfiles/machine"
+source "$XDG_CONFIG_HOME/dotfiles/env.local" 2>/dev/null || true
+[[ "$DOTFILES_PROFILE" == "work" ]] && export WORK_ENV=true # legacy flag read by bin/day, bin/zet
 
 # Pre-populate PATH with the latest installed Node version (for nvim and bg processes)
 if [[ -d "$XDG_DATA_HOME/nvm/versions/node" ]]; then
@@ -66,7 +71,8 @@ export KEYTIMEOUT=1 # Reduce key timeout, vi mode
 
 # --- Completion system (replaces oh-my-zsh's compinit) ---
 autoload -Uz compinit
-_zcompdump="$ZDOTDIR/.zcompdump"
+_zcompdump="$XDG_CACHE_HOME/zsh/zcompdump"
+[[ -d "${_zcompdump:h}" ]] || mkdir -p "${_zcompdump:h}"
 # Full, fpath-scanning compinit only if the dump is missing or >20h old; else trust it (-C, fast).
 if [[ -z "$_zcompdump"(#qNmh-20) ]]; then
   compinit -d "$_zcompdump"
