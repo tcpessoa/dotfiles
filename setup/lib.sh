@@ -117,7 +117,7 @@ dotfiles_combined_brewfile() {
 say()  { printf '\033[1;34m==>\033[0m %s\n' "$*" >&2; }
 warn() { printf '\033[1;33m ! \033[0m %s\n' "$*" >&2; }
 die()  { printf '\033[1;31m x \033[0m %s\n' "$*" >&2; exit 1; }
-ok()   { printf '\033[1;32m ✓ \033[0m %s%s\n' "$*" "$(dry && echo ' (dry run)')" >&2; }
+ok()   { printf '\033[1;32m ✓ \033[0m %s\n' "$*" >&2; }
 
 # ---------------------------------------------------------------------------
 # Arguments and dry run

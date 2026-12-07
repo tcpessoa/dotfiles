@@ -120,4 +120,4 @@ if [[ -d "$BACKUP" ]]; then
   find "$BACKUP" -type d -empty -delete 2>/dev/null || true
   [[ -d "$BACKUP" ]] && say "Moved-aside files are in $BACKUP"
 fi
-ok "Configs linked"
+dry || ok "Configs linked"

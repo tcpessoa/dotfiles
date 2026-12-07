@@ -1,0 +1,64 @@
+# Every machine. Layers on top: profiles/<profile>.Brewfile, then
+# machines/<machine>.Brewfile (see ~/.config/dotfiles/machine).
+# Casks (GUI apps, fonts) are skipped on machines with DOTFILES_GUI=0.
+# Not here because brew can't install them: rust (rustup) and nvm + node LTS,
+# handled by packages/install before this file.
+
+tap "anomalyco/tap", trusted: true
+tap "oven-sh/bun", trusted: true
+
+# shell and editor
+brew "bat"
+brew "btop"
+brew "eza"
+brew "fd"
+brew "fzf"
+brew "jq"
+brew "mosh"
+brew "neovim"
+brew "ripgrep"
+brew "starship"
+brew "stow"
+brew "tmux"
+brew "tree"
+brew "tree-sitter-cli"
+brew "yq"
+
+# git
+brew "gh"
+brew "git-delta"
+brew "lazygit"
+
+# languages and toolchains
+brew "go"
+brew "oven-sh/bun/bun"
+brew "uv"
+
+# containers and kubernetes
+brew "colima"
+brew "docker"
+brew "helm"
+brew "kubectx"
+brew "kubernetes-cli"
+
+# cloud
+brew "awscli"
+
+# postgres client only (psql, pg_dump); keg-only, so link it onto PATH
+brew "libpq", link: true
+
+# agents
+brew "anomalyco/tap/opencode-v2"
+
+# npm globals (node comes from nvm, installed first)
+npm "pnpm"
+
+# GUI
+cask "caffeine"
+cask "dbeaver-community"
+cask "font-hack-nerd-font"
+cask "ghostty"
+cask "karabiner-elements"
+cask "mitmproxy"
+cask "rectangle"
+cask "visual-studio-code"
