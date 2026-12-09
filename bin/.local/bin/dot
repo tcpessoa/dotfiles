@@ -2,6 +2,7 @@
 # dot — manage this machine's dotfiles from anywhere.
 #
 #   dot doctor          is this machine in sync with the repo? (changes nothing)
+#                       ! is an issue to fix; i is a reminder and is not counted
 #   dot diff            the details: packages missing or unlisted, links and
 #                       Claude config out of date, uncommitted repo changes
 #   dot update [-n]     git pull, then ./install
@@ -27,8 +28,10 @@ dotfiles_load_machine
 export HOMEBREW_NO_AUTO_UPDATE=1
 UPGRADE_STAMP="${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles/last-upgrade"
 
-issues=0
+issues=0 notes=0
+# doctor: bad (!) is an issue and counts; note (i) is a reminder and does not.
 bad()  { warn "$*"; issues=$((issues + 1)); }
+note() { printf '\033[1;36m i \033[0m %s\n' "$*" >&2; notes=$((notes + 1)); }
 
 brewfile() {
   BREWFILE="$(mktemp -t dotfiles-brewfile)"
@@ -130,7 +133,7 @@ cmd_doctor() {
       last="never"
     fi
     [[ "$n_outdated" == 0 ]] && ok "Brew packages up to date" \
-      || warn "$n_outdated brew packages outdated; last dot upgrade: $last (dot upgrade -n to see them)"
+      || note "$n_outdated brew packages outdated; last dot upgrade: $last (dot upgrade -n to see them)"
   else
     bad "Homebrew is not installed."
   fi
@@ -139,20 +142,22 @@ cmd_doctor() {
   [[ -z "$(pending sync-stow)" ]] && ok "Configs linked" || bad "Configs out of date (dot diff; ./setup/sync-stow)"
   [[ -z "$(pending claude)" ]] && ok "Claude config" || bad "Claude config out of date (dot diff; ./setup/claude)"
   [[ "$DOTFILES_PROFILE" == work && -d "$HOME/.claude-work" ]] \
-    && warn "~/.claude-work is unused now (work is ~/.claude). Delete it when you no longer need its history."
+    && note "~/.claude-work is unused now (work is ~/.claude). Delete it when you no longer need its history."
 
   say "Repo"
   changes="$(git -C "$ROOT" status --porcelain | grep -c .)"
-  [[ "$changes" == 0 ]] && ok "Clean" || warn "$changes uncommitted change(s)"
+  [[ "$changes" == 0 ]] && ok "Clean" || note "$changes uncommitted change(s)"
   ahead_behind="$(git -C "$ROOT" rev-list --left-right --count '@{u}...HEAD' 2>/dev/null)"
   if [[ -n "$ahead_behind" ]]; then
     set -- $ahead_behind
-    [[ "$1" != 0 ]] && warn "$1 commit(s) to pull (dot update)"
-    [[ "$2" != 0 ]] && warn "$2 commit(s) not pushed"
+    [[ "$1" != 0 ]] && note "$1 commit(s) to pull (dot update)"
+    [[ "$2" != 0 ]] && note "$2 commit(s) not pushed"
   fi
 
   echo >&2
-  if [[ "$issues" == 0 ]]; then ok "All good."; else warn "$issues issue(s)."; return 1; fi
+  local tail=""
+  [[ "$notes" != 0 ]] && tail=" $notes reminder(s) (i) don't count."
+  if [[ "$issues" == 0 ]]; then ok "All good.$tail"; else warn "$issues issue(s) to fix (!).$tail"; return 1; fi
 }
 
 cmd_diff() {
