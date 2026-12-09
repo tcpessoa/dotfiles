@@ -22,54 +22,54 @@ gui:
       - '#DCD7BA' # fujiWhite
     searchingActiveBorderColor:
       - '#DCA561' # carpYellow
-  # Catppuccin Mocha theme
-  # theme:
-  #   activeBorderColor:
-  #     - '#89b4fa' # blue
-  #     - bold
-  #   inactiveBorderColor:
-  #     - '#a6adc8' # subtext0
-  #   optionsTextColor:
-  #     - '#89b4fa' # blue
-  #   selectedLineBgColor:
-  #     - '#313244' # surface0
-  #   cherryPickedCommitBgColor:
-  #     - '#45475a' # surface1
-  #   cherryPickedCommitFgColor:
-  #     - '#89b4fa' # blue
-  #   unstagedChangesColor:
-  #     - '#f38ba8' # red
-  #   defaultFgColor:
-  #     - '#cdd6f4' # text
-  #   searchingActiveBorderColor:
-  #     - '#f9e2af' # yellow
-  # Branch color patterns for conventional commits and JIRA tickets
-  branchColorPatterns:
-    'main': '#cba6f7' # Catppuccin flamingo
-    # Conventional commit types first (higher priority, [type]-[description])
-    '^feat': '#a6e3a1' # Catppuccin green
-    '^fix': '#f38ba8' # Catppuccin red
-    '^docs': '#89b4fa' # Catppuccin blue
-    '^style': '#cba6f7' # Catppuccin mauve
-    '^refactor': '#9399b2' # Catppuccin overlay2
-    '^test': '#f9e2af' # Catppuccin yellow
-    '^chore': '#bac2de' # Catppuccin subtext1
-    '^perf': '#fab387' # Catppuccin peach
-    '^ci': '#f2cdcd' # Catppuccin flamingo (lighter shade)
-    # JIRA ticket patterns with matching commit types ([ISSUE-ID]-[type]-[description])
-    '^[A-Z]+-\d+-feat': '#94e2d5' # Catppuccin teal
-    '^[A-Z]+-\d+-fix': '#f38ba8' # Catppuccin red
-    '^[A-Z]+-\d+-docs': '#89b4fa' # Catppuccin blue
-    '^[A-Z]+-\d+-style': '#cba6f7' # Catppuccin mauve
-    '^[A-Z]+-\d+-refactor': '#9399b2' # Catppuccin overlay2
-    '^[A-Z]+-\d+-test': '#f9e2af' # Catppuccin yellow
-    '^[A-Z]+-\d+-chore': '#bac2de' # Catppuccin subtext1
-    '^[A-Z]+-\d+-perf': '#fab387' # Catppuccin peach
-    '^[A-Z]+-\d+-ci': '#f2cdcd' # Catppuccin flamingo (lighter shade)
-    # Fallback for other JIRA tickets
-    '^[A-Z]+-\d+': '#74c7ec' # Catppuccin sapphire
-  authorColors:
-    'Tiago Pessoa': '#FF9E3B' # orange
+    authorColors:
+      'Tiago Pessoa': '#FF9E3B' # orange
+    # Catppuccin Mocha theme
+    # theme:
+    #   activeBorderColor:
+    #     - '#89b4fa' # blue
+    #     - bold
+    #   inactiveBorderColor:
+    #     - '#a6adc8' # subtext0
+    #   optionsTextColor:
+    #     - '#89b4fa' # blue
+    #   selectedLineBgColor:
+    #     - '#313244' # surface0
+    #   cherryPickedCommitBgColor:
+    #     - '#45475a' # surface1
+    #   cherryPickedCommitFgColor:
+    #     - '#89b4fa' # blue
+    #   unstagedChangesColor:
+    #     - '#f38ba8' # red
+    #   defaultFgColor:
+    #     - '#cdd6f4' # text
+    #   searchingActiveBorderColor:
+    #     - '#f9e2af' # yellow
+    # Branch color patterns for conventional commits and JIRA tickets
+    branchColorPatterns:
+      'main': '#cba6f7' # Catppuccin flamingo
+      # Conventional commit types first (higher priority, [type]-[description])
+      '^feat': '#a6e3a1' # Catppuccin green
+      '^fix': '#f38ba8' # Catppuccin red
+      '^docs': '#89b4fa' # Catppuccin blue
+      '^style': '#cba6f7' # Catppuccin mauve
+      '^refactor': '#9399b2' # Catppuccin overlay2
+      '^test': '#f9e2af' # Catppuccin yellow
+      '^chore': '#bac2de' # Catppuccin subtext1
+      '^perf': '#fab387' # Catppuccin peach
+      '^ci': '#f2cdcd' # Catppuccin flamingo (lighter shade)
+      # JIRA ticket patterns with matching commit types ([ISSUE-ID]-[type]-[description])
+      '^[A-Z]+-\d+-feat': '#94e2d5' # Catppuccin teal
+      '^[A-Z]+-\d+-fix': '#f38ba8' # Catppuccin red
+      '^[A-Z]+-\d+-docs': '#89b4fa' # Catppuccin blue
+      '^[A-Z]+-\d+-style': '#cba6f7' # Catppuccin mauve
+      '^[A-Z]+-\d+-refactor': '#9399b2' # Catppuccin overlay2
+      '^[A-Z]+-\d+-test': '#f9e2af' # Catppuccin yellow
+      '^[A-Z]+-\d+-chore': '#bac2de' # Catppuccin subtext1
+      '^[A-Z]+-\d+-perf': '#fab387' # Catppuccin peach
+      '^[A-Z]+-\d+-ci': '#f2cdcd' # Catppuccin flamingo (lighter shade)
+      # Fallback for other JIRA tickets
+      '^[A-Z]+-\d+': '#74c7ec' # Catppuccin sapphire
 git:
   # See https://github.com/jesseduffield/lazygit/blob/master/docs/Custom_Pagers.md
   diffRenderers:
