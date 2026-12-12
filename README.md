@@ -95,5 +95,7 @@ org) live in `~/.claude/settings.json` itself and are never overwritten.
 ## Neovim
 
 A submodule of my [kickstart.nvim fork](https://github.com/tcpessoa/kickstart.nvim),
-cloned over HTTPS and linked whole to `~/.config/nvim`. Plugins are restored
-from its `lazy-lock.json`.
+cloned over HTTPS and linked whole to `~/.config/nvim`. The fork ignores
+`lazy-lock.json`, so plugin versions aren't pinned in git: a new machine gets
+the latest of each, and `dot upgrade` updates them and rewrites that machine's
+own lock file.
