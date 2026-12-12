@@ -46,6 +46,9 @@ brew "kubernetes-cli"
 # cloud
 brew "awscli"
 
+# secrets (bw; see TODO.md)
+brew "bitwarden-cli"
+
 # postgres client only (psql, pg_dump); keg-only, so link it onto PATH
 brew "libpq", link: true
 
