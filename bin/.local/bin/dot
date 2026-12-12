@@ -248,11 +248,9 @@ cmd_upgrade() {
     if dry; then
       out="$(git_behind "${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy")"
       show "$out"
-      [[ -n "$out" ]] && would "rewrite nvim/lazy-lock.json (counts are new upstream commits; plugins pinned to a version move less)"
+      [[ -n "$out" ]] && would "rewrite nvim/lazy-lock.json, this machine's only (the fork ignores it; counts are new upstream commits; plugins pinned to a version move less)"
     else
       nvim --headless "+Lazy! sync" +qa >/dev/null 2>&1 || warn "Lazy sync failed — run :Lazy sync in nvim."
-      out="$(git -C "$ROOT/nvim" diff --stat -- lazy-lock.json)"
-      [[ -n "$out" ]] && say "lazy-lock.json changed. Commit it in the nvim fork, then the submodule bump here."
     fi
   fi
 

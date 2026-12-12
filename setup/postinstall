@@ -77,9 +77,10 @@ if [[ -x "$TPM_INSTALL" ]] && command -v tmux >/dev/null 2>&1; then
   run_sh "\"$TPM_INSTALL\" >/dev/null 2>&1" || warn "TPM install failed — run 'prefix + I' inside tmux."
 fi
 
-# 4. Neovim plugins at the versions in lazy-lock.json (restore, not sync: sync
-#    would update them and dirty the submodule on every run), headless, so the
-#    first real launch isn't a progress bar.
+# 4. Neovim plugins, headless, so the first real launch isn't a progress bar.
+#    Restore, not sync: the fork ignores lazy-lock.json, so a new machine has
+#    none and gets the latest of each, and an existing one keeps the versions it
+#    has. Updating them is `dot upgrade`'s job.
 if command -v nvim >/dev/null 2>&1 && [[ -e "$HOME/.config/nvim" ]]; then
   say "Restoring Neovim plugins (headless)"
   run_sh 'nvim --headless "+Lazy! restore" +qa >/dev/null 2>&1' || warn "Lazy restore failed — open nvim and run :Lazy restore."
