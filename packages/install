@@ -6,7 +6,8 @@
 # The machine and profile come from ~/.config/dotfiles/machine (setup/bootstrap).
 #
 # Before brew: rustup and nvm + node LTS, which brew can't install the way the
-# shell config expects. Node goes first so Brewfile `npm` entries can run.
+# shell config expects. Node goes first so Brewfile `npm` entries can run;
+# this script installs those itself, with nvm's npm (see step 3).
 # Never upgrades what's installed (--no-upgrade); `brew upgrade` is for that.
 set -euo pipefail
 
@@ -58,6 +59,20 @@ fi
 BREWFILE="$(mktemp -t dotfiles-brewfile)"
 trap 'rm -f "$BREWFILE"' EXIT
 dotfiles_combined_brewfile "$BREWFILE"
+
+#    Brewfile `npm` entries go first, with nvm's npm. Left to brew
+#    bundle they'd run under brew's own node whenever a formula pulls that in
+#    (bitwarden-cli does), land in its keg, and still read as missing to the
+#    check, which asks nvm's npm. Same safety flags brew bundle uses.
+npm_wanted="$(sed -n 's/^[[:space:]]*npm[[:space:]]*"\([^"]*\)".*/\1/p' "$BREWFILE")"
+if [[ -n "$npm_wanted" ]] && command -v npm >/dev/null 2>&1; then
+  npm_have=" $(npm ls -g --depth=0 --parseable 2>/dev/null | sed 's|.*/node_modules/||' | tr '\n' ' ') "
+  for pkg in $npm_wanted; do
+    [[ "$npm_have" == *" $pkg "* ]] && continue
+    say "Installing $pkg (npm)"
+    run npm install -g --ignore-scripts --min-release-age=1 "$pkg"
+  done
+fi
 
 if dry; then
   if brew bundle check --no-upgrade --file="$BREWFILE" >/dev/null 2>&1; then
