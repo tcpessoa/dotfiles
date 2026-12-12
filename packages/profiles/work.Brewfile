@@ -1,7 +1,5 @@
 # Work machines.
 
-brew "docker-buildx"
-brew "docker-compose"
 brew "glab"
 brew "helmfile"
 brew "hf"
